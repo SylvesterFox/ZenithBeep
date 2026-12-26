@@ -12,7 +12,7 @@ public sealed class UtilityCommands : ApplicationCommandsModule
     public Task BeepAsync(InteractionContext ctx) => Reply(ctx, "Beep!");
 
     [SlashCommand("help", "Get list commands")]
-    public Task HelpAsync(InteractionContext ctx) => Reply(ctx, "`/lobby-create`, `/lobby-delete`, `/vclock`, `/roleselector-create`, `/roleselector-delrole`, `/roleselector-list`, `/join`, `/leave`, `/play`, `/skip`, `/queue`, `/remove`, `/looptrack`, `/pause`, `/clear`, `/seek`, `/move`");
+    public Task HelpAsync(InteractionContext ctx) => Reply(ctx, "`/lobby-create`, `/lobby-delete`, `/vclock`, `/roleselector-create`, `/roleselector-delrole`, `/roleselector-list`, `/verification-panel`, `/verification-status`, `/join`, `/leave`, `/play`, `/skip`, `/queue`, `/remove`, `/looptrack`, `/pause`, `/clear`, `/seek`, `/move`");
 
     [SlashCommand("bugreport", "Bug report command")]
     public Task BugReportAsync(InteractionContext ctx) => Reply(ctx, "You can describe all problems and bugs on the bot GitHub page: https://github.com/SylvesterFox/ZenithBeep/issues", true);

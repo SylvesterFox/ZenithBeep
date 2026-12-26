@@ -7,26 +7,29 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using ZenithBeep.Data;
 using ZenithBeep.DisCatSharp;
 
 var options = EnvSettings.Load<BotOptions>();
 if (string.IsNullOrWhiteSpace(options.TOKEN)) throw new InvalidOperationException("TOKEN is required in .env.");
-var builder = Host.CreateApplicationBuilder(args);
+if (string.IsNullOrWhiteSpace(options.DATABASE_CONNECTION_STRING)) throw new InvalidOperationException("DATABASE_CONNECTION_STRING is required in .env.");
+SetProxy("HTTP_PROXY", options.PROXY_ENABLED ? options.HTTP_PROXY : null);
+SetProxy("HTTPS_PROXY", options.PROXY_ENABLED ? options.HTTPS_PROXY : null);
+var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton(options);
-builder.Services.AddDbContextFactory<BotDbContext>(x => x.UseSqlite($"Data Source={Path.GetFullPath(options.DATABASE_PATH)}"));
+builder.Services.AddDbContextFactory<BotDbContext>(x => x.UseNpgsql(options.DATABASE_CONNECTION_STRING));
 builder.Services.AddSingleton<BotRepository>();
+builder.Services.AddSingleton<VerificationRepository>();
+builder.Services.AddSingleton<VerificationService>();
+builder.Services.AddSingleton<PresenceService>();
 builder.Services.AddSingleton<VoiceRoomService>();
 builder.Services.AddSingleton<RoleSelectorService>();
 builder.Logging.ClearProviders();
 builder.Logging.AddSimpleConsole(x => { x.TimestampFormat = "yyyy-MM-dd HH:mm:ss "; x.SingleLine = true; });
-
-var app = builder.Build();
-await using (var scope = app.Services.CreateAsyncScope()) { var db = scope.ServiceProvider.GetRequiredService<IDbContextFactory<BotDbContext>>(); await (await db.CreateDbContextAsync()).Database.EnsureCreatedAsync(); }
-
-SetProxy("HTTP_PROXY", options.PROXY_ENABLED ? options.HTTP_PROXY : null);
-SetProxy("HTTPS_PROXY", options.PROXY_ENABLED ? options.HTTPS_PROXY : null);
-var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Discord");
+// Do not log OAuth callback URL query parameters (authorization codes/state).
+builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", Microsoft.Extensions.Logging.LogLevel.Warning);
 var client = new DiscordClient(new DiscordConfiguration
 {
     Token = options.TOKEN,
@@ -34,11 +37,26 @@ var client = new DiscordClient(new DiscordConfiguration
     Intents = DiscordIntents.Guilds | DiscordIntents.GuildVoiceStates | DiscordIntents.GuildMessageReactions | DiscordIntents.GuildMembers,
     MinimumLogLevel = Microsoft.Extensions.Logging.LogLevel.Information
 });
+builder.Services.AddSingleton(client);
+if (options.WEB_ENABLED)
+{
+    builder.WebHost.UseUrls(options.WEB_LISTEN_URL);
+    WebDashboard.Configure(builder, options);
+}
+await using var app = builder.Build();
+await using (var db = await app.Services.GetRequiredService<IDbContextFactory<BotDbContext>>().CreateDbContextAsync())
+    await db.Database.MigrateAsync();
+var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Discord");
 var voiceRooms = app.Services.GetRequiredService<VoiceRoomService>();
 var roles = app.Services.GetRequiredService<RoleSelectorService>();
+var verification = app.Services.GetRequiredService<VerificationService>();
+var presence = app.Services.GetRequiredService<PresenceService>();
 client.VoiceStateUpdated += voiceRooms.OnVoiceStateUpdatedAsync;
 client.MessageReactionAdded += roles.OnReactionAddedAsync;
 client.MessageReactionRemoved += roles.OnReactionRemovedAsync;
+client.ComponentInteractionCreated += verification.OnComponentAsync;
+client.InteractionCreated += verification.OnInteractionAsync;
+client.Ready += async (_, _) => await presence.RestoreAsync();
 client.ClientErrored += (_, e) => { logger.LogError(e.Exception, "Discord client error"); return Task.CompletedTask; };
 
 var commands = client.UseApplicationCommands(new ApplicationCommandsConfiguration { ServiceProvider = app.Services });
@@ -71,7 +89,19 @@ else logger.LogInformation("Music is disabled by configuration");
 
 await client.ConnectAsync();
 logger.LogInformation("ZenithBeep started");
-await Task.Delay(Timeout.Infinite);
+if (options.WEB_ENABLED)
+{
+    WebDashboard.Map(app, options);
+    await app.RunAsync();
+}
+else
+{
+    // Do not open an HTTP listener when the dashboard is disabled.
+    using var stopping = new CancellationTokenSource();
+    Console.CancelKeyPress += (_, e) => { e.Cancel = true; stopping.Cancel(); };
+    try { await Task.Delay(Timeout.Infinite, stopping.Token); }
+    catch (OperationCanceledException) { }
+}
 
 static void SetProxy(string variable, string? value) => Environment.SetEnvironmentVariable(variable, string.IsNullOrWhiteSpace(value) ? null : value);
 static void RegisterCommands(ApplicationCommandsExtension extension, ulong guildId)
@@ -80,11 +110,13 @@ static void RegisterCommands(ApplicationCommandsExtension extension, ulong guild
         extension.RegisterGlobalCommands<UtilityCommands>(); 
         extension.RegisterGlobalCommands<RoomCommands>(); 
         extension.RegisterGlobalCommands<RoleCommands>(); 
-        extension.RegisterGlobalCommands<MusicCommands>(); }
+        extension.RegisterGlobalCommands<MusicCommands>();
+        extension.RegisterGlobalCommands<VerificationCommands>(); }
     else { 
         extension.RegisterGuildCommands<UtilityCommands>(guildId); 
         extension.RegisterGuildCommands<RoomCommands>(guildId); 
         extension.RegisterGuildCommands<RoleCommands>(guildId); 
         extension.RegisterGuildCommands<MusicCommands>(guildId); 
+        extension.RegisterGuildCommands<VerificationCommands>(guildId);
         }
 }

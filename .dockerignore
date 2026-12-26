@@ -10,3 +10,8 @@
 **/*.db-wal
 
 .git/
+.local-dotnet/
+.local-nuget/
+data/
+legacy-data/
+legacy-import.sql

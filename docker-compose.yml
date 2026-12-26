@@ -1,12 +1,33 @@
-version: '3'
-
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-zenithbeep}
+      POSTGRES_USER: ${POSTGRES_USER:-zenithbeep}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - zenithbeep_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
   bot:
     build: .
     container_name: zenithbeep
     env_file: .env
+    environment:
+      WEB_LISTEN_URL: http://0.0.0.0:8080
+      WEB_DATA_PROTECTION_PATH: /app/keys
     volumes:
-      - zenithbeep_data:/app/data
+      - zenithbeep_web_keys:/app/keys
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
 volumes:
-  zenithbeep_data:
+  zenithbeep_postgres:
+  zenithbeep_web_keys:

@@ -3,3 +3,10 @@
 data/*.db
 bin/
 obj/
+.local-dotnet/
+.local-nuget/
+data/keys/
+__pycache__/
+*.pyc
+legacy-data/
+legacy-import.sql
