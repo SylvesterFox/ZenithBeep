@@ -7,7 +7,7 @@ public sealed class BotOptions
     public string DATABASE_CONNECTION_STRING { get; set; } = "";
     public bool WEB_ENABLED { get; set; }
     public string WEB_LISTEN_URL { get; set; } = "http://localhost:8080";
-    public string WEB_PUBLIC_URL { get; set; } = "http://localhost:8080";
+    public string WEB_PUBLIC_URL { get; set; } = "";
     public string WEB_TRUSTED_PROXY { get; set; } = "";
     public string DISCORD_CLIENT_ID { get; set; } = "";
     public string DISCORD_CLIENT_SECRET { get; set; } = "";

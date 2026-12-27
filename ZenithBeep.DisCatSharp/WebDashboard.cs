@@ -31,11 +31,12 @@ internal static class WebDashboard
     {
         if (!ulong.TryParse(options.DISCORD_CLIENT_ID, out _) || string.IsNullOrWhiteSpace(options.DISCORD_CLIENT_SECRET))
             throw new InvalidOperationException("Set DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET to enable the dashboard.");
-        var uri = PublicUri(options);
+        var uri = DashboardOrigin.Parse(options.WEB_PUBLIC_URL);
+        var cookiePolicy = uri?.Scheme == "https" ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
         builder.Services.AddAntiforgery(o =>
         {
             o.Cookie.Name = "ZenithBeep.Csrf";
-            o.Cookie.SecurePolicy = uri.Scheme == "https" ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
+            o.Cookie.SecurePolicy = cookiePolicy;
         });
         var protection = builder.Services.AddDataProtection().SetApplicationName("ZenithBeep");
         if (!string.IsNullOrWhiteSpace(options.WEB_DATA_PROTECTION_PATH))
@@ -48,7 +49,7 @@ internal static class WebDashboard
                 o.Cookie.Name = "ZenithBeep.Session";
                 o.Cookie.HttpOnly = true;
                 o.Cookie.SameSite = SameSiteMode.Lax;
-                o.Cookie.SecurePolicy = uri.Scheme == "https" ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
+                o.Cookie.SecurePolicy = cookiePolicy;
                 o.ExpireTimeSpan = TimeSpan.FromHours(2);
                 o.SlidingExpiration = false;
             })
@@ -64,7 +65,7 @@ internal static class WebDashboard
                 o.Scope.Add("guilds");
                 o.SaveTokens = true;
                 o.CorrelationCookie.SameSite = SameSiteMode.Lax;
-                o.CorrelationCookie.SecurePolicy = uri.Scheme == "https" ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
+                o.CorrelationCookie.SecurePolicy = cookiePolicy;
                 o.ClaimActions.MapJsonKey(ClaimTypes.NameIdentifier, "id");
                 o.ClaimActions.MapJsonKey(ClaimTypes.Name, "username");
                 o.Events.OnCreatingTicket = async ctx =>
@@ -84,7 +85,7 @@ internal static class WebDashboard
                 };
             });
         builder.Services.AddAuthorization();
-        if (!string.IsNullOrWhiteSpace(options.WEB_TRUSTED_PROXY))
+        if (uri is not null && !string.IsNullOrWhiteSpace(options.WEB_TRUSTED_PROXY))
         {
             if (!IPAddress.TryParse(options.WEB_TRUSTED_PROXY, out var address))
                 throw new InvalidOperationException("WEB_TRUSTED_PROXY must be the IP of your reverse proxy.");
@@ -102,8 +103,8 @@ internal static class WebDashboard
 
     public static void Map(WebApplication app, BotOptions options)
     {
-        var publicUri = PublicUri(options);
-        if (!string.IsNullOrWhiteSpace(options.WEB_TRUSTED_PROXY)) app.UseForwardedHeaders();
+        var publicUri = DashboardOrigin.Parse(options.WEB_PUBLIC_URL);
+        if (publicUri is not null && !string.IsNullOrWhiteSpace(options.WEB_TRUSTED_PROXY)) app.UseForwardedHeaders();
         app.Use(async (ctx, next) =>
         {
             ctx.Response.Headers.CacheControl = "no-store";
@@ -111,12 +112,12 @@ internal static class WebDashboard
             ctx.Response.Headers["X-Frame-Options"] = "DENY";
             ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
             ctx.Response.Headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
-            if (!string.Equals(ctx.Request.Host.Host, publicUri.Host, StringComparison.OrdinalIgnoreCase) ||
-                (ctx.Request.Host.Port ?? (ctx.Request.IsHttps ? 443 : 80)) != publicUri.Port ||
-                ctx.Request.Scheme != publicUri.Scheme)
+            if (!DashboardOrigin.Allows(ctx.Request, publicUri))
             {
                 ctx.Response.StatusCode = 400;
-                await ctx.Response.WriteAsync("Use the configured WEB_PUBLIC_URL.");
+                await ctx.Response.WriteAsync(publicUri is null
+                    ? "Use localhost or a private IP address, or configure WEB_PUBLIC_URL for HTTPS."
+                    : "Use the configured WEB_PUBLIC_URL.");
                 return;
             }
             await next();
@@ -133,20 +134,11 @@ internal static class WebDashboard
         }).RequireAuthorization();
 
         app.MapGet("/", HomeAsync);
+        app.MapGet("/app", () => Results.LocalRedirect("/"));
         app.MapGet("/servers/{guildId}", ServerAsync).RequireAuthorization();
         app.MapPost("/servers/{guildId}", SaveServerAsync).RequireAuthorization();
         app.MapGet("/admin", AdminAsync).RequireAuthorization();
         app.MapPost("/admin", SaveAdminAsync).RequireAuthorization();
-    }
-
-    private static Uri PublicUri(BotOptions options)
-    {
-        if (!Uri.TryCreate(options.WEB_PUBLIC_URL, UriKind.Absolute, out var uri) ||
-            (uri.Scheme != "https" && !(uri.Scheme == "http" && uri.IsLoopback)) ||
-            uri.AbsolutePath != "/" || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment) ||
-            !string.IsNullOrEmpty(uri.UserInfo))
-            throw new InvalidOperationException("WEB_PUBLIC_URL must be an HTTPS origin (HTTP only for localhost).");
-        return uri;
     }
 
     private static ulong UserId(HttpContext ctx) => ulong.TryParse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : 0;
