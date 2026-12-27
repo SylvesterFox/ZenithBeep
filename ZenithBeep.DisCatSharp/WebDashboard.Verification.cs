@@ -202,7 +202,7 @@ internal static partial class WebDashboard
             buttons = $"""
                 <form method="post" action="/servers/{guild.Id}/applications/delete" class="decision">
                   {token}<input type="hidden" name="application" value="{row.Id:N}">
-                  <button class="delete-history" type="submit">Удалить из истории</button>
+                  <button class="delete-history" type="submit">Удалить и разрешить повторную подачу</button>
                 </form>
                 """;
         var reviewerInfo = row.ReviewerId is ulong id
