@@ -1,50 +1,33 @@
-version: '3'
-
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-zenithbeep}
+      POSTGRES_USER: ${POSTGRES_USER:-zenithbeep}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - zenithbeep_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
   bot:
     build: .
-    container_name: discord-bot
+    container_name: zenithbeep
+    env_file: .env
+    environment:
+      WEB_LISTEN_URL: http://0.0.0.0:8080
+      WEB_DATA_PROTECTION_PATH: /app/keys
+    volumes:
+      - zenithbeep_web_keys:/app/keys
+    ports:
+      - "${WEB_BIND_IP:-127.0.0.1}:8080:8080"
     depends_on:
-      - db
-    environment:
-      - DOTNET_RUNNING_IN_CONTAINER=true
-      - DOTNET_USE_POLLING_FILE_WATCHER=true
-      - DOTNET_HOST_PATH=/usr/share/dotnet/dotnet
-      - DOTNET_VERSION=8.0
-      - TOKEN=your_bot_token_here
-      - AUDIO_SERVICES=true
-      - LAVALINK_PASSWORD=youshallnotpass
-      - LAVALINK_ADDRESS=http://lavalink:2333
-      - LAVALINK_WEBSOCKET=ws://lavalink:2333/v4/websocket
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
-
-  db:
-    image: postgres:16
-    container_name: postgres-db
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: zenith
-      POSTGRES_DB: zenith
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-
-  lavalink:
-    image: ghcr.io/lavalink-devs/lavalink:4-alpine
-    container_name: lavalink
-    restart: unless-stopped
-    volumes:
-      - ./application.yml:/opt/Lavalink/application.yml
-    expose:
-      - "2333"
-    ports:
-      - "2333:2333"
-
-networks:
-  lavalink:
-    name: lavalink
-
 volumes:
-  postgres_data:
+  zenithbeep_postgres:
+  zenithbeep_web_keys:

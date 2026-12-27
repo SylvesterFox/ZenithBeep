@@ -1,7 +1,12 @@
+.env
+.codex
+data/*.db
 bin/
 obj/
-.vs/
-.vscode/
-
-.env
-tasks.json
+.local-dotnet/
+.local-nuget/
+data/keys/
+__pycache__/
+*.pyc
+legacy-data/
+legacy-import.sql
