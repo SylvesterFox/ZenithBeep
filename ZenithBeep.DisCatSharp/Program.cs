@@ -21,6 +21,8 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton(options);
 builder.Services.AddDbContextFactory<BotDbContext>(x => x.UseNpgsql(options.DATABASE_CONNECTION_STRING));
 builder.Services.AddSingleton<BotRepository>();
+builder.Services.AddSingleton<GuildAppearanceStore>();
+builder.Services.AddSingleton<SystemMessages>();
 builder.Services.AddSingleton<VerificationRepository>();
 builder.Services.AddSingleton<VerificationService>();
 builder.Services.AddSingleton<PresenceService>();
@@ -46,6 +48,7 @@ if (options.WEB_ENABLED)
 await using var app = builder.Build();
 await using (var db = await app.Services.GetRequiredService<IDbContextFactory<BotDbContext>>().CreateDbContextAsync())
     await db.Database.MigrateAsync();
+await app.Services.GetRequiredService<GuildAppearanceStore>().LoadAsync();
 var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Discord");
 var voiceRooms = app.Services.GetRequiredService<VoiceRoomService>();
 var roles = app.Services.GetRequiredService<RoleSelectorService>();

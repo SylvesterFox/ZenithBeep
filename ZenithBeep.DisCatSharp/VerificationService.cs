@@ -8,17 +8,15 @@ using ZenithBeep.Data;
 
 namespace ZenithBeep.DisCatSharp;
 
-public sealed class VerificationService(VerificationRepository repository, ILogger<VerificationService> logger)
+public sealed class VerificationService(VerificationRepository repository, SystemMessages cards, ILogger<VerificationService> logger)
 {
     internal const string PanelButton = "zb:verify:open";
     private const string ModalPrefix = "zb:verify:form:";
     private const string ApprovePrefix = "zb:verify:approve:";
     private const string DenyPrefix = "zb:verify:deny:";
 
-    public static DiscordMessageBuilder BuildPanel(VerificationSettings settings) =>
-        new DiscordMessageBuilder().AddEmbed(new DiscordEmbedBuilder()
-            .WithTitle(settings.PanelTitle).WithDescription(settings.PanelDescription)
-            .WithColor(new DiscordColor(0x5865F2)).Build())
+    internal DiscordMessageBuilder BuildPanel(VerificationSettings settings, Permissions permissions) =>
+        cards.Message(settings.GuildId, Section.Verification, settings.PanelDescription, settings.PanelTitle, permissions)
             .AddComponents(new DiscordButtonComponent(ButtonStyle.Primary, PanelButton, "Пройти верификацию"));
 
     public async Task OnComponentAsync(DiscordClient client, ComponentInteractionCreateEventArgs e)
@@ -167,7 +165,7 @@ public sealed class VerificationService(VerificationRepository repository, ILogg
         DiscordMessage? message = null;
         try
         {
-            message = await reviewChannel.SendMessageAsync(BuildReview(request));
+            message = await reviewChannel.SendMessageAsync(BuildReview(request, reviewChannel.PermissionsFor(bot)));
             await repository.SetReviewMessageAsync(request.Id, message.Id);
             logger.LogInformation("Verification application {ApplicationId} posted to channel {ChannelId}", request.Id, reviewChannel.Id);
         }
@@ -216,7 +214,7 @@ public sealed class VerificationService(VerificationRepository repository, ILogg
         }
         if (request.Status is VerificationStates.Approved or VerificationStates.Denied)
         {
-            if (source is not null) await FinalizeMessageAsync(client, channel, source, request);
+            if (source is not null) await FinalizeMessageAsync(client, guild, channel, source, request);
             return "Заявка уже рассмотрена.";
         }
         if (!approve && request.Status == VerificationStates.Approving)
@@ -246,14 +244,15 @@ public sealed class VerificationService(VerificationRepository repository, ILogg
         }
 
         request = (await repository.GetAsync(guild.Id, id))!;
-        var synced = await FinalizeMessageAsync(client, channel, source, request);
+        var synced = await FinalizeMessageAsync(client, guild, channel, source, request);
         bool notified;
         try
         {
             var user = await client.GetUserAsync(request.UserId);
-            await user.SendMessageAsync(approve
+            await user.SendMessageAsync(cards.Message(guild.Id, Section.Verification, approve
                 ? $"Ваша заявка на сервере «{guild.Name}» принята. Доступ выдан!"
-                : $"Ваша заявка на сервере «{guild.Name}» отклонена. Роль доступа не выдана.");
+                : $"Ваша заявка на сервере «{guild.Name}» отклонена. Роль доступа не выдана.",
+                approve ? "✅  Заявка принята" : "❌  Заявка отклонена"));
             notified = true;
         }
         catch (Exception ex)
@@ -266,14 +265,15 @@ public sealed class VerificationService(VerificationRepository repository, ILogg
             (synced ? "" : " Не удалось обновить сообщение в Discord.");
     }
 
-    private async Task<bool> FinalizeMessageAsync(DiscordClient client, DiscordChannel channel,
+    private async Task<bool> FinalizeMessageAsync(DiscordClient client, DiscordGuild guild, DiscordChannel channel,
         DiscordMessage? message, VerificationApplication request)
     {
         try
         {
             message ??= await channel.GetMessageAsync(request.ReviewMessageId!.Value);
             if (message.Author.Id != client.CurrentUser.Id || message.ChannelId != channel.Id) return false;
-            await message.ModifyAsync(BuildReview(request));
+            var bot = await guild.GetMemberAsync(client.CurrentUser.Id);
+            await message.ModifyAsync(BuildReview(request, channel.PermissionsFor(bot)));
             return true;
         }
         catch (Exception ex)
@@ -283,17 +283,21 @@ public sealed class VerificationService(VerificationRepository repository, ILogg
         }
     }
 
-    private static DiscordMessageBuilder BuildReview(VerificationApplication request)
+    private DiscordMessageBuilder BuildReview(VerificationApplication request, Permissions permissions)
     {
         var completed = request.Status is VerificationStates.Approved or VerificationStates.Denied;
-        var embed = new DiscordEmbedBuilder().WithTitle("Заявка на верификацию")
-            .WithDescription($"Пользователь: <@{request.UserId}>\nID: `{request.UserId}`\nРоль: <@&{request.AccessRoleId}>")
-            .WithColor(new DiscordColor(request.Status switch { VerificationStates.Approved => 0x3BA55C, VerificationStates.Denied => 0xED4245, _ => 0x5865F2 }))
-            .WithTimestamp(request.CreatedAt);
+        var description = $"Пользователь: <@{request.UserId}>\nID: `{request.UserId}`\nРоль: <@&{request.AccessRoleId}>";
+        var title = request.Status switch
+        {
+            VerificationStates.Approved => "✅  Заявка принята",
+            VerificationStates.Denied => "❌  Заявка отклонена",
+            _ => "📋  Заявка на верификацию"
+        };
+        var embed = new DiscordEmbedBuilder().WithTimestamp(request.CreatedAt);
         foreach (var answer in JsonSerializer.Deserialize<VerificationAnswer[]>(request.AnswersJson) ?? [])
             embed.AddField(new DiscordEmbedField(answer.Question, answer.Value));
         embed.AddField(new DiscordEmbedField("Статус", StatusText(request.Status) + (request.ReviewerId is ulong reviewer ? $" — <@{reviewer}>" : "")));
-        return new DiscordMessageBuilder().AddEmbed(embed.Build()).AddComponents(
+        return cards.Message(request.GuildId, Section.Verification, description, title, permissions, embed).AddComponents(
             new DiscordButtonComponent(ButtonStyle.Success, ApprovePrefix + request.Id.ToString("N"), "Принять", completed),
             new DiscordButtonComponent(ButtonStyle.Danger, DenyPrefix + request.Id.ToString("N"), "Отказать", completed));
     }
@@ -307,14 +311,14 @@ public sealed class VerificationService(VerificationRepository repository, ILogg
         _ => "Неизвестный статус"
     };
 
-    private static async Task ReplyAsync(DiscordInteraction interaction, string text) =>
+    private async Task ReplyAsync(DiscordInteraction interaction, string text) =>
         await interaction.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource,
-            new DiscordInteractionResponseBuilder().WithContent(text).AsEphemeral());
+            cards.Response(interaction, Section.Verification, text));
     private static async Task DeferAsync(DiscordInteraction interaction) =>
         await interaction.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource,
             new DiscordInteractionResponseBuilder().AsEphemeral());
-    private static async Task EditAsync(DiscordInteraction interaction, string text) =>
-        await interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithContent(text));
-    private static async Task TryReplyAsync(DiscordInteraction interaction, string text)
+    private async Task EditAsync(DiscordInteraction interaction, string text) =>
+        await interaction.EditOriginalResponseAsync(cards.Edit(interaction, Section.Verification, text));
+    private async Task TryReplyAsync(DiscordInteraction interaction, string text)
     { try { await ReplyAsync(interaction, text); } catch { /* Interaction may have already expired. */ } }
 }

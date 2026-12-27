@@ -10,6 +10,7 @@ public sealed class BotDbContext(DbContextOptions<BotDbContext> options) : DbCon
     public DbSet<VerificationSettings> VerificationSettings => Set<VerificationSettings>();
     public DbSet<VerificationApplication> VerificationApplications => Set<VerificationApplication>();
     public DbSet<BotPresence> BotPresences => Set<BotPresence>();
+    public DbSet<GuildAppearance> GuildAppearances => Set<GuildAppearance>();
 
     // Discord snowflakes are unsigned 64-bit integers; PostgreSQL bigint is signed.
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
@@ -31,6 +32,8 @@ public sealed class BotDbContext(DbContextOptions<BotDbContext> options) : DbCon
             .IsUnique().HasFilter("\"Status\" IN ('pending', 'approving')");
         builder.Entity<VerificationApplication>().HasIndex(x => new { x.GuildId, x.UserId, x.CreatedAt });
         builder.Entity<BotPresence>().Property(x => x.Id).ValueGeneratedNever();
+        builder.Entity<GuildAppearance>().HasKey(x => x.GuildId);
+        builder.Entity<GuildAppearance>().Property(x => x.GuildId).ValueGeneratedNever();
     }
 }
 public sealed class SnowflakeConverter() : Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<ulong, decimal>(x => (decimal)x, x => (ulong)x) { }
@@ -59,6 +62,12 @@ public sealed class RoleSelectorEntity {
 
     // Message sent when user does not have RequiredRoleId
     public string? DeniedReason { get; set; }
+}
+
+public sealed class GuildAppearance
+{
+    public ulong GuildId { get; set; }
+    public int EmbedColor { get; set; }
 }
 
 public sealed class VerificationSettings

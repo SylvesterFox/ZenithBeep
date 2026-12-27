@@ -11,16 +11,20 @@ internal static partial class WebDashboard
 {
     private const int PageSize = 10;
 
+    private enum ServerTab { General, Verification, Applications }
+
     private static string ServerHeader(DiscordGuild guild, DiscordMember member, VerificationSettings? settings,
-        bool applications = false)
+        ServerTab current = ServerTab.Verification)
     {
         var root = $"/servers/{guild.Id}";
+        string Active(ServerTab tab) => current == tab ? "aria-current='page'" : "";
         var tab = VerificationPolicy.CanReview(member, settings)
-            ? $"<a href='{root}/applications' {(applications ? "aria-current='page'" : "")}>Заявки</a>" : "";
+            ? $"<a href='{root}/applications' {Active(ServerTab.Applications)}>Заявки</a>" : "";
         return $"""
             <header><a class="back" href="/">← Серверы</a><h1>{E(guild.Name)}</h1>
               <nav class="tabs" aria-label="Разделы сервера">
-                <a href="{root}" {(!applications ? "aria-current='page'" : "")}>Верификация</a>{tab}
+                <a href="{root}/general" {Active(ServerTab.General)}>Общие</a>
+                <a href="{root}" {Active(ServerTab.Verification)}>Верификация</a>{tab}
               </nav>
             </header>
             """;
@@ -136,7 +140,7 @@ internal static partial class WebDashboard
         if (settings is { Enabled: true } && !channels.Contains(settings.ReviewChannelId))
             cards.Append("<p>Для просмотра новых анкет нужен доступ к закрытому каналу модерации и истории его сообщений.</p>");
         return Page(ctx, options, csrf, "Заявки", $"""
-            {ServerHeader(guild, member, settings, true)}
+            {ServerHeader(guild, member, settings, ServerTab.Applications)}
             <div class="form-stack">
               <div class="section-head">
                 <nav class="filters" aria-label="Статус заявок">

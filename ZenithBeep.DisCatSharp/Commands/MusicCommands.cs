@@ -8,12 +8,12 @@ using DisCatSharp.Lavalink.Enums;
 namespace ZenithBeep.DisCatSharp;
 
 /// <summary>Music commands backed by DisCatSharp.Lavalink's built-in per-guild queue.</summary>
-public sealed class MusicCommands(BotOptions options) : ApplicationCommandsModule
+public sealed class MusicCommands(BotOptions options, SystemMessages cards) : ApplicationCommandsModule
 {
     private bool Enabled => options.AUDIO_SERVICES;
 
-    private static Task ReplyAsync(InteractionContext ctx, string message, bool ephemeral = false) => UtilityCommands.Reply(ctx, message, ephemeral);
-    private Task DisabledAsync(InteractionContext ctx) => ReplyAsync(ctx, "Music services are disabled in `.env` (`AUDIO_SERVICES=false`).", true);
+    private Task ReplyAsync(InteractionContext ctx, string message) => cards.Reply(ctx, Section.Music, message);
+    private Task DisabledAsync(InteractionContext ctx) => ReplyAsync(ctx, "Музыкальный модуль отключён.");
     private LavalinkGuildPlayer? GetPlayer(InteractionContext ctx) => ctx.Client.GetLavalink().GetGuildPlayer(ctx.Guild);
 
     [SlashCommand("join", "Connect music bot to voice-channel")]
@@ -21,11 +21,11 @@ public sealed class MusicCommands(BotOptions options) : ApplicationCommandsModul
     {
         if (!Enabled) { await DisabledAsync(ctx); return; }
         var voice = ctx.Member?.VoiceState?.Channel;
-        if (voice is null) { await ReplyAsync(ctx, "You are not connected to a voice channel", true); return; }
+        if (voice is null) { await ReplyAsync(ctx, "Сначала подключитесь к голосовому каналу."); return; }
         var session = ctx.Client.GetLavalink().ConnectedSessions.Values.FirstOrDefault();
-        if (session is null) { await ReplyAsync(ctx, "The Lavalink connection is not established", true); return; }
+        if (session is null) { await ReplyAsync(ctx, "Музыкальный сервер пока недоступен."); return; }
         await session.ConnectAsync(voice);
-        await ReplyAsync(ctx, $"Connected to {voice.Mention}");
+        await ReplyAsync(ctx, $"Подключился к {voice.Mention}.");
     }
 
     [SlashCommand("leave", "Leave from voice channel")]
@@ -33,9 +33,9 @@ public sealed class MusicCommands(BotOptions options) : ApplicationCommandsModul
     {
         if (!Enabled) { await DisabledAsync(ctx); return; }
         var player = GetPlayer(ctx);
-        if (player is null) { await ReplyAsync(ctx, "Lavalink not connected.", true); return; }
+        if (player is null) { await ReplyAsync(ctx, "Нет подключения к музыкальному серверу."); return; }
         await player.DisconnectAsync();
-        await ReplyAsync(ctx, "Leave from voice channel. Bye!");
+        await ReplyAsync(ctx, "Отключился от голосового канала.");
     }
 
     [SlashCommand("play", "Statring playing")]
@@ -43,13 +43,13 @@ public sealed class MusicCommands(BotOptions options) : ApplicationCommandsModul
     {
         if (!Enabled) { await DisabledAsync(ctx); return; }
         var player = GetPlayer(ctx);
-        if (player is null) { await ReplyAsync(ctx, "Connect the bot first with `/join`.", true); return; }
+        if (player is null) { await ReplyAsync(ctx, "Сначала подключите бота командой `/join`."); return; }
         var result = await player.LoadTracksAsync(LavalinkSearchType.Youtube, query);
-        if (result.LoadType is LavalinkLoadResultType.Empty or LavalinkLoadResultType.Error) { await ReplyAsync(ctx, $"Nothing was found for {query}.", true); return; }
+        if (result.LoadType is LavalinkLoadResultType.Empty or LavalinkLoadResultType.Error) { await ReplyAsync(ctx, $"По запросу «{query}» ничего не найдено."); return; }
         if (result.LoadType == LavalinkLoadResultType.Track) player.AddToQueue(result.GetResultAs<LavalinkTrack>());
         else player.AddToQueue(result.GetResultAs<LavalinkPlaylist>());
         player.PlayQueue();
-        await ReplyAsync(ctx, "Track added to queue.");
+        await ReplyAsync(ctx, "Запись добавлена в очередь.");
     }
 
     [SlashCommand("skip", "Skiping track")]
@@ -57,9 +57,9 @@ public sealed class MusicCommands(BotOptions options) : ApplicationCommandsModul
     {
         if (!Enabled) { await DisabledAsync(ctx); return; }
         var player = GetPlayer(ctx);
-        if (player?.CurrentTrack is null) { await ReplyAsync(ctx, "Queue empty!", true); return; }
+        if (player?.CurrentTrack is null) { await ReplyAsync(ctx, "Сейчас ничего не играет."); return; }
         for (var i = 0; i < Math.Clamp(count, 1, 25); i++) await player.SkipAsync();
-        await ReplyAsync(ctx, "Track skipped.");
+        await ReplyAsync(ctx, "Трек пропущен.");
     }
 
     [SlashCommand("queue", "Queue list")]
@@ -67,9 +67,9 @@ public sealed class MusicCommands(BotOptions options) : ApplicationCommandsModul
     {
         if (!Enabled) { await DisabledAsync(ctx); return; }
         var player = GetPlayer(ctx);
-        if (player is null) { await ReplyAsync(ctx, "Lavalink not connected.", true); return; }
+        if (player is null) { await ReplyAsync(ctx, "Нет подключения к музыкальному серверу."); return; }
         var tracks = player.Queue.Take(15).Select((track, index) => $"`{index + 1}.` {track.Info.Title}").ToList();
-        await ReplyAsync(ctx, tracks.Count > 0 ? string.Join('\n', tracks) : "The queue is empty");
+        await ReplyAsync(ctx, tracks.Count > 0 ? string.Join('\n', tracks) : "Очередь пуста.");
     }
 
     [SlashCommand("remove", "Remove track from queue")]
@@ -77,9 +77,9 @@ public sealed class MusicCommands(BotOptions options) : ApplicationCommandsModul
     {
         if (!Enabled) { await DisabledAsync(ctx); return; }
         var player = GetPlayer(ctx);
-        if (player is null || position < 1 || position > player.Queue.Count) { await ReplyAsync(ctx, $"Unable to delete track `{position}`. Wrong number.", true); return; }
+        if (player is null || position < 1 || position > player.Queue.Count) { await ReplyAsync(ctx, $"В очереди нет трека под номером `{position}`."); return; }
         player.RemoveFromQueueAt((int)position - 1);
-        await ReplyAsync(ctx, $"`{position}.` remove from queue");
+        await ReplyAsync(ctx, $"Трек № {position} удалён из очереди.");
     }
 
     [SlashCommand("looptrack", "Looping track")]
@@ -87,9 +87,9 @@ public sealed class MusicCommands(BotOptions options) : ApplicationCommandsModul
     {
         if (!Enabled) { await DisabledAsync(ctx); return; }
         var player = GetPlayer(ctx);
-        if (player?.CurrentTrack is null) { await ReplyAsync(ctx, "Queue empty!", true); return; }
+        if (player?.CurrentTrack is null) { await ReplyAsync(ctx, "Сейчас ничего не играет."); return; }
         player.SetRepeatMode(RepeatMode.Current);
-        await ReplyAsync(ctx, "Track looped!");
+        await ReplyAsync(ctx, "Включён повтор текущего трека.");
     }
 
     [SlashCommand("pause", "Pause and resume track.")]
@@ -97,9 +97,9 @@ public sealed class MusicCommands(BotOptions options) : ApplicationCommandsModul
     {
         if (!Enabled) { await DisabledAsync(ctx); return; }
         var player = GetPlayer(ctx);
-        if (player?.CurrentTrack is null) { await ReplyAsync(ctx, "Queue empty!", true); return; }
+        if (player?.CurrentTrack is null) { await ReplyAsync(ctx, "Сейчас ничего не играет."); return; }
         await player.PauseAsync();
-        await ReplyAsync(ctx, "Suspended");
+        await ReplyAsync(ctx, "Воспроизведение приостановлено.");
     }
 
     [SlashCommand("clear", "Clear all queue music bot.")]
@@ -107,9 +107,9 @@ public sealed class MusicCommands(BotOptions options) : ApplicationCommandsModul
     {
         if (!Enabled) { await DisabledAsync(ctx); return; }
         var player = GetPlayer(ctx);
-        if (player is null) { await ReplyAsync(ctx, "Lavalink not connected.", true); return; }
+        if (player is null) { await ReplyAsync(ctx, "Нет подключения к музыкальному серверу."); return; }
         player.ClearQueue();
-        await ReplyAsync(ctx, "Clear queue!");
+        await ReplyAsync(ctx, "Очередь очищена.");
     }
 
     [SlashCommand("seek", "Seek track")]
@@ -117,9 +117,9 @@ public sealed class MusicCommands(BotOptions options) : ApplicationCommandsModul
     {
         if (!Enabled) { await DisabledAsync(ctx); return; }
         var player = GetPlayer(ctx);
-        if (player?.CurrentTrack is null || !TryParseTimeCode(timeCode, out var position)) { await ReplyAsync(ctx, "Invalid format. Use `/seek hh:mm:ss` or `/seek mm:ss`", true); return; }
+        if (player?.CurrentTrack is null || !TryParseTimeCode(timeCode, out var position)) { await ReplyAsync(ctx, "Проверьте, что трек играет. Укажите время в формате `/seek чч:мм:сс` или `/seek мм:сс`."); return; }
         await player.SeekAsync(position);
-        await ReplyAsync(ctx, $"Rewind to {position:hh\\:mm\\:ss}");
+        await ReplyAsync(ctx, $"Перемотка на {position:hh\\:mm\\:ss}");
     }
 
     [SlashCommand("move", "Move tracks to the top of the queue")]
@@ -127,11 +127,11 @@ public sealed class MusicCommands(BotOptions options) : ApplicationCommandsModul
     {
         if (!Enabled) { await DisabledAsync(ctx); return; }
         var player = GetPlayer(ctx);
-        if (player is null || position < 1 || position > player.Queue.Count) { await ReplyAsync(ctx, "Invalid track number.", true); return; }
+        if (player is null || position < 1 || position > player.Queue.Count) { await ReplyAsync(ctx, "Проверьте номер трека в очереди."); return; }
         var track = player.Queue[(int)position - 1];
         player.RemoveFromQueueAt((int)position - 1);
         player.AddToQueueAt(0, track);
-        await ReplyAsync(ctx, $"Moved `{track.Info.Title}` to the top of the queue.");
+        await ReplyAsync(ctx, $"Трек «{track.Info.Title}» перемещён в начало очереди.");
     }
 
     private static bool TryParseTimeCode(string value, out TimeSpan result) => TimeSpan.TryParse(value, out result) && result >= TimeSpan.Zero;

@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 
 namespace ZenithBeep.DisCatSharp;
 
-public sealed class RoleSelectorService(BotRepository repository, ILogger<RoleSelectorService> logger)
+public sealed class RoleSelectorService(BotRepository repository, SystemMessages cards, ILogger<RoleSelectorService> logger)
 {
     public async Task OnReactionAddedAsync(DiscordClient client, MessageReactionAddEventArgs e) => await ChangeRoleAsync(client, e.Guild, e.Channel, e.Message, e.User, e.Emoji, true);
     public async Task OnReactionRemovedAsync(DiscordClient client, MessageReactionRemoveEventArgs e) => await ChangeRoleAsync(client, e.Guild, e.Channel, e.Message, e.User, e.Emoji, false);
@@ -67,7 +67,7 @@ public sealed class RoleSelectorService(BotRepository repository, ILogger<RoleSe
                     requiredRole.Id);
 
                 await SendDeniedReasonAsync(
-                    user,
+                    guild.Id, user,
                     selector.DeniedReason,
                     requiredRole);
 
@@ -96,20 +96,19 @@ public sealed class RoleSelectorService(BotRepository repository, ILogger<RoleSe
     }
 
      private async Task SendDeniedReasonAsync(
-        DiscordUser user,
+        ulong guildId, DiscordUser user,
         string? reason,
         DiscordRole requiredRole)
     {
         if (string.IsNullOrWhiteSpace(reason))
         {
             reason =
-                $"You need the {requiredRole.Name} role to receive this role.";
+                $"Для получения этой роли нужна роль «{requiredRole.Name}».";
         }
 
         try
         {
-            await user.SendMessageAsync(
-                $"❌ {reason}");
+            await user.SendMessageAsync(cards.Message(guildId, Section.Roles, reason, "🔒  Роль недоступна"));
         }
         catch (Exception ex)
         {

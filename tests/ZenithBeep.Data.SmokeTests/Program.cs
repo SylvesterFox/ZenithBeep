@@ -20,6 +20,15 @@ var role = guild - 3;
 var reviewer = guild - 4;
 try
 {
+    var appearance = new GuildAppearanceStore(factory);
+    Check(appearance.GetColor(guild) == GuildAppearanceStore.DefaultColor, "default color");
+    await appearance.SaveAsync(guild, 0);
+    Check(appearance.GetColor(guild) == 0, "black accent");
+    await appearance.SaveAsync(guild, 0xFFEEDD);
+    var restored = new GuildAppearanceStore(factory);
+    await restored.LoadAsync();
+    Check(restored.GetColor(guild) == 0xFFEEDD, "color persistence");
+    Check(restored.GetColor(guild - 6) == GuildAppearanceStore.DefaultColor, "color isolation");
     await repo.SetLobbyAsync(guild, channel);
     Check(await repo.GetLobbyAsync(guild) == channel, "snowflake round trip");
     await repo.SetLobbyAsync(guild, channel - 1);
@@ -76,6 +85,7 @@ try
 }
 finally
 {
+    await db.GuildAppearances.Where(x => x.GuildId == guild).ExecuteDeleteAsync();
     await db.VerificationApplications.Where(x => x.GuildId == guild).ExecuteDeleteAsync();
     await db.VerificationSettings.Where(x => x.GuildId == guild).ExecuteDeleteAsync();
     await db.RoleSelectors.Where(x => x.GuildId == guild).ExecuteDeleteAsync();

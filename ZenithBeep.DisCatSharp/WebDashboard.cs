@@ -112,7 +112,7 @@ internal static partial class WebDashboard
             ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
             ctx.Response.Headers["X-Frame-Options"] = "DENY";
             ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
-            ctx.Response.Headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+            ctx.Response.Headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
             if (!DashboardOrigin.Allows(ctx.Request, publicUri))
             {
                 ctx.Response.StatusCode = 400;
@@ -139,6 +139,8 @@ internal static partial class WebDashboard
         app.MapGet("/app", () => Results.LocalRedirect("/"));
         app.MapGet("/servers/{guildId}", ServerAsync).RequireAuthorization();
         app.MapPost("/servers/{guildId}", SaveServerAsync).RequireAuthorization();
+        app.MapGet("/servers/{guildId}/general", GeneralAsync).RequireAuthorization();
+        app.MapPost("/servers/{guildId}/general", SaveGeneralAsync).RequireAuthorization();
         app.MapGet("/servers/{guildId}/applications", ApplicationsAsync).RequireAuthorization();
         app.MapPost("/servers/{guildId}/applications", DecideApplicationAsync).RequireAuthorization();
         app.MapGet("/admin", AdminAsync).RequireAuthorization();

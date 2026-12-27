@@ -7,7 +7,7 @@ namespace ZenithBeep.Data.Migrations;
 [DbContext(typeof(BotDbContext))]
 public sealed class BotDbContextModelSnapshot : ModelSnapshot
 {
-    protected override void BuildModel(ModelBuilder modelBuilder) => InitialPostgresModel.Build(modelBuilder);
+    protected override void BuildModel(ModelBuilder modelBuilder) => GuildAppearanceMigration.Build(modelBuilder);
 }
 
 // Frozen model of the initial migration. Snowflakes are recorded using their provider
