@@ -2,10 +2,11 @@ using DisCatSharp.ApplicationCommands;
 using DisCatSharp.ApplicationCommands.Attributes;
 using DisCatSharp.ApplicationCommands.Context;
 using DisCatSharp.Enums;
+using Microsoft.Extensions.Logging;
 
 namespace ZenithBeep.DisCatSharp;
 
-public sealed class UtilityCommands(SystemMessages cards) : ApplicationCommandsModule
+public sealed class UtilityCommands(SystemMessages cards, ILogger<UtilityCommands> logger) : ApplicationCommandsModule
 {
     [SlashCommand("beep", "ping command!")]
     public Task BeepAsync(InteractionContext ctx) => cards.Reply(ctx, Section.System, "Бип! Бот на связи.", "⚡  Проверка связи");
@@ -38,8 +39,63 @@ public sealed class UtilityCommands(SystemMessages cards) : ApplicationCommandsM
     {
         await SystemMessages.DeferAsync(ctx);
         var messages = await ctx.Channel.GetMessagesAsync((int)Math.Clamp(count, 1, 100));
-        await ctx.Channel.DeleteMessagesAsync(messages);
+        var cutoff = DateTimeOffset.UtcNow.AddDays(-14);
+        var recent = messages.Where(message => message.CreationTimestamp > cutoff).ToList();
+        var old = messages.Where(message => message.CreationTimestamp <= cutoff).ToList();
+        var deleted = 0;
+        var failed = 0;
+
+        // Discord bulk-delete rejects every batch containing a message older than
+        // two weeks. Keep the fast endpoint for recent messages and delete older
+        // messages one by one, which Discord permits.
+        if (recent.Count >= 2)
+        {
+            try
+            {
+                await ctx.Channel.DeleteMessagesAsync(recent, "ZenithBeep message cleanup");
+                deleted += recent.Count;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Bulk message cleanup failed in channel {ChannelId}", ctx.Channel.Id);
+                foreach (var message in recent)
+                {
+                    try { await message.DeleteAsync("ZenithBeep message cleanup"); deleted++; }
+                    catch (Exception itemEx)
+                    {
+                        failed++;
+                        logger.LogWarning(itemEx, "Message cleanup failed for message {MessageId}", message.Id);
+                    }
+                }
+            }
+        }
+        else
+        {
+            foreach (var message in recent)
+            {
+                try { await message.DeleteAsync("ZenithBeep message cleanup"); deleted++; }
+                catch (Exception ex)
+                {
+                    failed++;
+                    logger.LogWarning(ex, "Message cleanup failed for message {MessageId}", message.Id);
+                }
+            }
+        }
+
+        foreach (var message in old)
+        {
+            try { await message.DeleteAsync("ZenithBeep message cleanup"); deleted++; }
+            catch (Exception ex)
+            {
+                failed++;
+                logger.LogWarning(ex, "Old message cleanup failed for message {MessageId}", message.Id);
+            }
+        }
+
+        var result = failed == 0
+            ? $"Удалено сообщений в {ctx.Channel.Mention} — **{deleted}**."
+            : $"Удалено сообщений — **{deleted}** из **{messages.Count}**. Не удалось удалить — **{failed}**. Проверьте право Manage Messages у бота.";
         await ctx.EditResponseAsync(cards.Edit(ctx.Interaction, Section.System,
-            $"Удалено сообщений в {ctx.Channel.Mention} — **{messages.Count}**.", "🧹  Канал очищен"));
+            result, "🧹  Канал очищен"));
     }
 }
