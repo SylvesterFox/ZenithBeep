@@ -1,6 +1,6 @@
 # ZenithBeep
 
-!!![ZenithBeep logo](https://i.imgur.com/ovLUlWm.png)
+![ZenithBeep logo](https://i.imgur.com/ovLUlWm.png)
 
 Discord-бот на **.NET 8** и **DisCatSharp**. Проект развивается и пока находится на ранней стадии.
 
