@@ -54,7 +54,11 @@ try
     var first = NewRequest();
     Check(await verification.TryCreateAsync(first), "first application");
     Check(!await verification.TryCreateAsync(NewRequest()), "no repeated active application");
+    Check((await verification.ListPublishedAsync(guild, [channel], false, 0, 10)).Count == 0, "hide unpublished");
     await verification.SetReviewMessageAsync(first.Id, channel - 10);
+    Check((await verification.ListPublishedAsync(guild, [channel, channel - 1], false, 0, 10)).Single().Id == first.Id, "queue");
+    Check((await verification.ListPublishedAsync(guild, [channel - 1], false, 0, 10)).Count == 0, "channel isolation");
+    Check((await verification.ListPublishedAsync(guild - 6, [channel], false, 0, 10)).Count == 0, "queue guild isolation");
     Check((await verification.GetAsync(guild, first.Id))?.ReviewMessageId == channel - 10, "review message persistence");
     var decisions = await Task.WhenAll(verification.TryDecideAsync(first.Id, guild, reviewer, true),
         verification.TryDecideAsync(first.Id, guild, reviewer, false));
@@ -65,6 +69,8 @@ try
         Check(await verification.FinishApprovalAsync(first.Id, guild), "complete approval");
         Check(!await verification.FinishApprovalAsync(first.Id, guild), "idempotent completion");
     }
+    Check((await verification.ListPublishedAsync(guild, [channel], true, 0, 10)).Single().Id == first.Id, "history");
+    Check((await verification.ListPublishedAsync(guild, [channel], false, 0, 10)).Count == 0, "remove completed from queue");
     Check(await verification.TryCreateAsync(NewRequest()), "reapply after terminal decision");
     Console.WriteLine("All PostgreSQL smoke checks passed.");
 }

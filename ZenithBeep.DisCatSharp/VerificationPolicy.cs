@@ -16,6 +16,11 @@ internal static class VerificationPolicy
         member.Permissions.HasFlag(Permissions.ModerateMembers) ||
         settings?.ReviewerRoleId is ulong roleId && member.Roles.Any(r => r.Id == roleId);
 
+    public static bool CanReadApplications(DiscordGuild guild, DiscordChannel channel, DiscordMember reviewer) =>
+        channel.Type == ChannelType.Text && ReviewChannelIsPrivate(guild, channel) &&
+        (reviewer.IsOwner || reviewer.Permissions.HasFlag(Permissions.Administrator) ||
+         channel.PermissionsFor(reviewer).HasFlag(Permissions.AccessChannels | Permissions.ReadMessageHistory));
+
     private const Permissions Privileged = Permissions.Administrator | Permissions.ManageGuild |
         Permissions.ManageRoles | Permissions.ManageChannels | Permissions.KickMembers |
         Permissions.BanMembers | Permissions.ModerateMembers | Permissions.ManageWebhooks |

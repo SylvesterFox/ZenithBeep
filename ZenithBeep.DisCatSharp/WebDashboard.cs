@@ -18,7 +18,7 @@ using ZenithBeep.Data;
 
 namespace ZenithBeep.DisCatSharp;
 
-internal static class WebDashboard
+internal static partial class WebDashboard
 {
     private const string DiscordScheme = "Discord";
     private static readonly string[] StatusValues = ["online", "idle", "dnd", "invisible"];
@@ -112,7 +112,7 @@ internal static class WebDashboard
             ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
             ctx.Response.Headers["X-Frame-Options"] = "DENY";
             ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
-            ctx.Response.Headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+            ctx.Response.Headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
             if (!DashboardOrigin.Allows(ctx.Request, publicUri))
             {
                 ctx.Response.StatusCode = 400;
@@ -123,6 +123,7 @@ internal static class WebDashboard
             }
             await next();
         });
+        app.UseStaticFiles();
         app.UseAuthentication();
         app.UseAuthorization();
 
@@ -138,6 +139,8 @@ internal static class WebDashboard
         app.MapGet("/app", () => Results.LocalRedirect("/"));
         app.MapGet("/servers/{guildId}", ServerAsync).RequireAuthorization();
         app.MapPost("/servers/{guildId}", SaveServerAsync).RequireAuthorization();
+        app.MapGet("/servers/{guildId}/applications", ApplicationsAsync).RequireAuthorization();
+        app.MapPost("/servers/{guildId}/applications", DecideApplicationAsync).RequireAuthorization();
         app.MapGet("/admin", AdminAsync).RequireAuthorization();
         app.MapPost("/admin", SaveAdminAsync).RequireAuthorization();
     }
@@ -211,7 +214,7 @@ internal static class WebDashboard
         var settings = await repository.GetSettingsAsync(guildId) ?? new VerificationSettings { GuildId = guildId };
         if (!VerificationPolicy.CanConfigure(member))
             return Page(ctx, options, csrf, guild.Name, $"""
-                <header><h1>{E(guild.Name)}</h1><p>Настройки сервера</p></header>
+                {ServerHeader(guild, member, settings)}
                 <section class="card"><h2>Верификация</h2><p>{(settings.Enabled ? "Включена" : "Отключена")}</p>
                 <p class="muted">Изменять настройки могут только администраторы или участники с правами управления сервером и ролями.</p></section>
                 """);
@@ -229,11 +232,9 @@ internal static class WebDashboard
             .OrderByDescending(r => r.Position).Select(r => Option(r.Id.ToString(), r.Name, settings.AccessRoleId.ToString()));
         var moderators = guild.Roles.Values.Where(r => r.Id != guild.Id && !r.IsManaged && (member.IsOwner || r.Position < member.Hierarchy))
             .OrderByDescending(r => r.Position).Select(r => Option(r.Id.ToString(), r.Name, settings.ReviewerRoleId?.ToString() ?? ""));
-        var questions = JsonSerializer.Deserialize<string[]>(settings.QuestionsJson) ?? [];
-        var questionFields = string.Concat(Enumerable.Range(0, 3).Select(i =>
-            $"<label>Вопрос {i + 1}<input name='q{i}' maxlength='45' {(i == 0 ? "required" : "")} value='{E(i < questions.Length ? questions[i] : "")}' placeholder='Текст вопроса'></label>"));
+        var questions = VerificationQuestion.Read(settings.QuestionsJson);
         return Page(ctx, options, csrf, guild.Name, $"""
-            <header><a class="back" href="/">← Серверы</a><h1>{E(guild.Name)}</h1><p>Настройки верификации</p></header>
+            {ServerHeader(guild, member, settings)}
             {Notice(notice)}
             <form method="post" class="form-stack">
               {Token(ctx, csrf)}
@@ -248,9 +249,9 @@ internal static class WebDashboard
               <section class="card"><h2>Панель в Discord</h2>
                 <label>Заголовок<input name="panelTitle" maxlength="100" required value="{E(settings.PanelTitle)}"></label>
                 <label>Описание<textarea name="panelDescription" maxlength="1000" required rows="3">{E(settings.PanelDescription)}</textarea></label>
-                <small>После сохранения отправьте /verification-panel в Discord. Для изменения текста уже опубликованной панели создайте новую.</small>
+                <small>Для первой публикации или изменения текста панели используйте /verification-panel в Discord. При изменении только вопросов повторять команду не нужно.</small>
               </section>
-              <section class="card"><h2>Вопросы анкеты</h2><p>От одного до трёх вопросов. Ответы видны только в закрытом канале модерации.</p>{questionFields}</section>
+              {QuestionEditor(questions)}
               <div class="actions"><button type="submit">Сохранить настройки</button></div>
             </form>
             """);
@@ -268,12 +269,9 @@ internal static class WebDashboard
         var enabled = form["enabled"] == "true";
         var title = form["panelTitle"].ToString().Trim();
         var description = form["panelDescription"].ToString().Trim();
-        var questions = Enumerable.Range(0, 3).Select(i => form[$"q{i}"].ToString().Trim()).Where(q => q.Length > 0).ToArray();
-        var current = await repository.GetSettingsAsync(guildId) ?? new VerificationSettings { GuildId = guildId };
-        if (title.Length is < 1 or > 100 || description.Length is < 1 or > 1000 || questions.Length == 0 ||
-            questions.Any(q => q.Length > 45 || q.Contains('\n') || q.Contains('\r')))
-            return await ServerFormAsync(ctx, options, csrf, client, guild, member, current, "Проверьте длину заголовка, описания и вопросов.");
-
+        var questions = ReadQuestionForm(form);
+        if (questions is null)
+            return Results.BadRequest("Обновите страницу настроек. Анкета должна содержать от 1 до 5 вопросов.");
         var settings = new VerificationSettings { GuildId = guildId, Enabled = enabled, PanelTitle = title,
             PanelDescription = description, QuestionsJson = JsonSerializer.Serialize(questions) };
         var bot = await guild.GetMemberAsync(client.CurrentUser.Id);
@@ -282,19 +280,23 @@ internal static class WebDashboard
             channel.PermissionsFor(member).HasFlag(Permissions.AccessChannels);
         var roleValid = ulong.TryParse(form["accessRole"], out var roleId) && guild.Roles.TryGetValue(roleId, out var role) &&
             VerificationPolicy.CanSelectRole(guild, member, bot, role);
-        if (enabled && (!channelValid || !roleValid))
-            return await ServerFormAsync(ctx, options, csrf, client, guild, member, current, "Выберите закрытый канал и доступную боту роль.");
-        if (channelValid && roleValid && VerificationPolicy.AccessRoleCanSeeReviewChannel(guild.Channels[channelId], roleId))
-            return await ServerFormAsync(ctx, options, csrf, client, guild, member, current, "Роль доступа не должна иметь разрешение на просмотр канала модерации.");
         settings.ReviewChannelId = channelValid ? channelId : 0;
         settings.AccessRoleId = roleValid ? roleId : 0;
+        Task<IResult> Invalid(string message) => ServerFormAsync(ctx, options, csrf, client, guild, member, settings, message);
         if (!string.IsNullOrEmpty(form["reviewerRole"]))
         {
             if (!ulong.TryParse(form["reviewerRole"], out var modRoleId) || modRoleId == guild.Id || modRoleId == roleId ||
                 !guild.Roles.TryGetValue(modRoleId, out var modRole) || modRole.IsManaged || (!member.IsOwner && modRole.Position >= member.Hierarchy))
-                return await ServerFormAsync(ctx, options, csrf, client, guild, member, current, "Выберите корректную дополнительную роль модератора.");
+                return await Invalid("Выберите корректную дополнительную роль модератора.");
             settings.ReviewerRoleId = modRoleId;
         }
+        if (title.Length is < 1 or > 100 || description.Length is < 1 or > 1000)
+            return await Invalid("Проверьте длину заголовка и описания.");
+        if (VerificationQuestion.Validate(questions) is { } error) return await Invalid(error);
+        if (enabled && (!channelValid || !roleValid))
+            return await Invalid("Выберите закрытый канал и доступную боту роль.");
+        if (channelValid && roleValid && VerificationPolicy.AccessRoleCanSeeReviewChannel(guild.Channels[channelId], roleId))
+            return await Invalid("Роль доступа не должна иметь разрешение на просмотр канала модерации.");
         await repository.SaveSettingsAsync(settings);
         return Results.Redirect($"/servers/{guildId}?saved=1");
     }
@@ -359,7 +361,7 @@ internal static class WebDashboard
             """ : "";
         return Results.Content($$"""
             <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>{{E(title)}} — ZenithBeep</title><style>{{Css}}</style></head>
+            <title>{{E(title)}} — ZenithBeep</title><style>{{Css}}</style><link rel="stylesheet" href="/verification.css"></head>
             <body><aside><a class="brand" href="/"><span class="brandmark">Z</span>ZenithBeep</a>{{nav}}</aside>
             <main>{{body}}</main></body></html>
             """, "text/html; charset=utf-8");

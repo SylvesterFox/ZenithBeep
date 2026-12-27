@@ -69,6 +69,26 @@ public sealed class VerificationRepository(IDbContextFactory<BotDbContext> facto
             .OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync();
     }
 
+    public async Task<List<VerificationApplication>> ListPublishedAsync(ulong guildId, IEnumerable<ulong> channelIds,
+        bool history, int offset, int limit)
+    {
+        // Restrict both existing and historical submissions to readable review channels
+        // before paginating. The snowflake columns are PostgreSQL numeric(20,0).
+        var channels = channelIds.Select(id => (decimal)id).Distinct().ToArray();
+        if (channels.Length == 0) return [];
+        await using var db = await factory.CreateDbContextAsync();
+        var query = db.VerificationApplications.FromSqlInterpolated($"""
+            SELECT * FROM "VerificationApplications"
+            WHERE "GuildId" = {(decimal)guildId} AND "ReviewMessageId" IS NOT NULL
+              AND "ReviewChannelId" = ANY ({channels})
+            """).AsNoTracking();
+        return history
+            ? await query.Where(x => x.Status == VerificationStates.Approved || x.Status == VerificationStates.Denied)
+                .OrderByDescending(x => x.DecidedAt).ThenBy(x => x.Id).Skip(offset).Take(limit).ToListAsync()
+            : await query.Where(x => x.Status == VerificationStates.Pending || x.Status == VerificationStates.Approving)
+                .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).Skip(offset).Take(limit).ToListAsync();
+    }
+
     // The database arbitrates competing decisions. Once approval is selected it cannot be denied
     // while Discord role assignment is in progress; the same approval can safely be retried.
     public async Task<bool> TryDecideAsync(Guid id, ulong guildId, ulong reviewerId, bool approve)

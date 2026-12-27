@@ -14,7 +14,6 @@ public sealed class VerificationService(VerificationRepository repository, ILogg
     private const string ModalPrefix = "zb:verify:form:";
     private const string ApprovePrefix = "zb:verify:approve:";
     private const string DenyPrefix = "zb:verify:deny:";
-    private sealed record Answer(string Question, string Value);
 
     public static DiscordMessageBuilder BuildPanel(VerificationSettings settings) =>
         new DiscordMessageBuilder().AddEmbed(new DiscordEmbedBuilder()
@@ -74,13 +73,29 @@ public sealed class VerificationService(VerificationRepository repository, ILogg
             (latest.ReviewMessageId is not null || latest.CreatedAt > DateTimeOffset.UtcNow.AddMinutes(-15)))
         { await ReplyAsync(interaction, "Ваша заявка уже на рассмотрении."); return; }
 
-        var questions = JsonSerializer.Deserialize<string[]>(settings.QuestionsJson) ?? [];
+        var questions = VerificationQuestion.Read(settings.QuestionsJson);
+        if (VerificationQuestion.Validate(questions) is not null)
+        { await ReplyAsync(interaction, "Попросите администратора проверить вопросы анкеты."); return; }
         var modal = new DiscordInteractionModalBuilder()
             .WithCustomId(ModalPrefix + settings.Revision.ToString("N")).WithTitle("Анкета верификации");
         for (var i = 0; i < questions.Length; i++)
-            modal.AddLabelComponent(new DiscordLabelComponent(questions[i])
-                .WithTextComponent(new DiscordTextInputComponent(TextComponentStyle.Paragraph,
-                    customId: $"q{i}", required: true, minLength: 1, maxLength: 500)));
+        {
+            var question = questions[i];
+            var label = new DiscordLabelComponent(question.Label);
+            if (question.Kind == VerificationQuestion.Text)
+                label = label.WithTextComponent(new DiscordTextInputComponent(TextComponentStyle.Paragraph,
+                    customId: $"q{i}", required: true, minLength: 1, maxLength: 500));
+            else
+            {
+                var multiple = question.Kind == VerificationQuestion.Multiple;
+                var choices = question.Options.Select((value, index) =>
+                    new DiscordStringSelectComponentOption(value, VerificationQuestion.OptionId(index))).ToList();
+                label = label.WithSelectComponent(new DiscordStringSelectComponent(
+                    multiple ? "Выберите один или несколько вариантов" : "Выберите один вариант",
+                    choices, customId: $"q{i}", minOptions: 1, maxOptions: multiple ? choices.Count : 1));
+            }
+            modal.AddLabelComponent(label);
+        }
         await interaction.CreateInteractionModalResponseAsync(modal);
     }
 
@@ -125,16 +140,21 @@ public sealed class VerificationService(VerificationRepository repository, ILogg
              !VerificationPolicy.CanReview(member, settings)))
         { await EditAsync(interaction, "Канал заявок доступен обычным участникам. Попросите администратора закрыть его для них."); return; }
 
-        var questions = JsonSerializer.Deserialize<string[]>(settings.QuestionsJson) ?? [];
+        var questions = VerificationQuestion.Read(settings.QuestionsJson);
         var inputs = interaction.Data.ModalComponents.OfType<DiscordLabelComponent>()
-            .Select(x => x.Component).OfType<DiscordTextInputComponent>().ToArray();
-        var answers = new List<Answer>();
+            .Select(x => x.Component).ToArray();
+        if (VerificationQuestion.Validate(questions) is not null || inputs.Length != questions.Length)
+        { await EditAsync(interaction, "Поля анкеты не совпадают. Откройте её заново."); return; }
+        var answers = new List<VerificationAnswer>();
         for (var i = 0; i < questions.Length; i++)
         {
-            var value = inputs.FirstOrDefault(x => x.CustomId == $"q{i}")?.Value?.Trim();
-            if (string.IsNullOrWhiteSpace(value) || value.Length > 500)
-            { await EditAsync(interaction, "Заполните все поля анкеты."); return; }
-            answers.Add(new(questions[i], value));
+            var key = $"q{i}";
+            var text = inputs.OfType<DiscordTextInputComponent>().FirstOrDefault(x => x.CustomId == key);
+            var select = inputs.OfType<DiscordStringSelectComponent>().FirstOrDefault(x => x.CustomId == key);
+            var value = questions[i].Resolve(text?.Value, select?.SelectedValues);
+            if (value is null)
+            { await EditAsync(interaction, $"Проверьте ответ на вопрос {i + 1} и заполните анкету заново."); return; }
+            answers.Add(new(questions[i].Label, value));
         }
         var request = new VerificationApplication
         {
@@ -167,29 +187,40 @@ public sealed class VerificationService(VerificationRepository repository, ILogg
     {
         if (e.Guild is not { } guild || e.User.IsBot)
         { await EditAsync(e.Interaction, "Нет доступа."); return; }
-        var settings = await repository.GetSettingsAsync(guild.Id);
         var reviewer = await guild.GetMemberAsync(e.User.Id, fetch: true);
-        if (!VerificationPolicy.CanReview(reviewer, settings))
-        { await EditAsync(e.Interaction, "Рассматривать заявки могут только модераторы."); return; }
+        var result = await DecideAsync(client, guild, reviewer, id, approve, e.Message);
+        await EditAsync(e.Interaction, result);
+    }
+
+    internal async Task<string> DecideAsync(DiscordClient client, DiscordGuild guild, DiscordMember reviewer,
+        Guid id, bool approve, DiscordMessage? source = null)
+    {
+        var settings = await repository.GetSettingsAsync(guild.Id);
+        if (reviewer.GuildId != guild.Id || reviewer.IsBot || !VerificationPolicy.CanReview(reviewer, settings))
+            return "Рассматривать заявки могут только модераторы.";
         var request = await repository.GetAsync(guild.Id, id);
-        if (request is null || request.ReviewChannelId != e.Channel.Id ||
-            (request.ReviewMessageId is not null && request.ReviewMessageId != e.Message.Id) ||
-            e.Message.Author.Id != client.CurrentUser.Id)
-        { await EditAsync(e.Interaction, "Заявка не найдена или ещё сохраняется. Повторите попытку."); return; }
+        if (request is null || !guild.Channels.TryGetValue(request.ReviewChannelId, out var channel) ||
+            !VerificationPolicy.CanReadApplications(guild, channel, reviewer))
+            return "Заявка не найдена или нет доступа к каналу модерации.";
+        if (source is not null && (source.ChannelId != channel.Id || source.Author.Id != client.CurrentUser.Id ||
+            (request.ReviewMessageId is not null && request.ReviewMessageId != source.Id)))
+            return "Сообщение не соответствует заявке.";
+        if (request.UserId == reviewer.Id) return "Нельзя рассматривать собственную заявку.";
         // Recover a message delivered just before a process restart, but not yet bound in PostgreSQL.
-        if (request.ReviewMessageId is null && request.Status == VerificationStates.Pending)
+        if (request.ReviewMessageId is null)
         {
-            await repository.SetReviewMessageAsync(id, e.Message.Id);
+            if (source is null) return "Заявка ещё не опубликована.";
+            await repository.SetReviewMessageAsync(id, source.Id);
             request = await repository.GetAsync(guild.Id, id);
-            if (request?.ReviewMessageId != e.Message.Id)
-            { await EditAsync(e.Interaction, "Заявка больше не доступна."); return; }
+            if (request?.ReviewMessageId != source.Id) return "Заявка больше не доступна.";
         }
-        if (request.UserId == reviewer.Id)
-        { await EditAsync(e.Interaction, "Нельзя рассматривать собственную заявку."); return; }
         if (request.Status is VerificationStates.Approved or VerificationStates.Denied)
-        { await FinalizeMessageAsync(e.Message, request); await EditAsync(e.Interaction, "Заявка уже рассмотрена."); return; }
+        {
+            if (source is not null) await FinalizeMessageAsync(client, channel, source, request);
+            return "Заявка уже рассмотрена.";
+        }
         if (!approve && request.Status == VerificationStates.Approving)
-        { await EditAsync(e.Interaction, "Принятие уже началось. Повторите кнопку «Принять», чтобы завершить выдачу роли."); return; }
+            return "Принятие уже началось. Повторите выдачу роли.";
 
         DiscordMember? applicant = null;
         DiscordRole? role = null;
@@ -197,31 +228,25 @@ public sealed class VerificationService(VerificationRepository repository, ILogg
         {
             var bot = await guild.GetMemberAsync(client.CurrentUser.Id);
             if (!guild.Roles.TryGetValue(request.AccessRoleId, out role) || !VerificationPolicy.CanGrant(guild, bot, role) ||
-                !VerificationPolicy.ReviewChannelIsPrivate(guild, e.Channel) ||
-                VerificationPolicy.AccessRoleCanSeeReviewChannel(e.Channel, role.Id))
-            { await EditAsync(e.Interaction, "Бот не может выдать роль. Проверьте её права и положение в иерархии."); return; }
+                VerificationPolicy.AccessRoleCanSeeReviewChannel(channel, role.Id))
+                return "Бот не может выдать роль. Проверьте её права и положение в иерархии.";
             applicant = await guild.GetMemberAsync(request.UserId, fetch: true);
         }
 
-        var won = await repository.TryDecideAsync(id, guild.Id, reviewer.Id, approve);
-        if (!won)
-        {
-            var current = await repository.GetAsync(guild.Id, id);
-            if (!approve || current?.Status != VerificationStates.Approving)
-            { await EditAsync(e.Interaction, "Заявка уже обработана другим модератором."); return; }
-        }
+        if (request.Status != VerificationStates.Approving &&
+            !await repository.TryDecideAsync(id, guild.Id, reviewer.Id, approve))
+            return "Другой модератор уже начал обработку заявки.";
         if (approve)
         {
             // Granting an existing role is idempotent. Persist the approval intent before
             // touching Discord; after a crash or network error, another click retries it.
             if (!applicant!.Roles.Any(x => x.Id == role!.Id))
                 await applicant.GrantRoleAsync(role!, $"Verification application {id:N}");
-            if (!await repository.FinishApprovalAsync(id, guild.Id))
-            { await EditAsync(e.Interaction, "Заявка уже принята."); return; }
+            if (!await repository.FinishApprovalAsync(id, guild.Id)) return "Заявка уже принята.";
         }
 
         request = (await repository.GetAsync(guild.Id, id))!;
-        await FinalizeMessageAsync(e.Message, request);
+        var synced = await FinalizeMessageAsync(client, channel, source, request);
         bool notified;
         try
         {
@@ -236,14 +261,26 @@ public sealed class VerificationService(VerificationRepository repository, ILogg
             logger.LogInformation(ex, "Could not DM verification result for {ApplicationId}", id);
             notified = false;
         }
-        await EditAsync(e.Interaction, (approve ? "Заявка принята, роль выдана." : "Заявка отклонена.") +
-            (notified ? " Пользователь уведомлён." : " Личные сообщения недоступны; пользователь может узнать результат через /verification-status."));
+        return (approve ? "Заявка принята, роль выдана." : "Заявка отклонена.") +
+            (notified ? " Пользователь уведомлён." : " Личные сообщения недоступны. Результат доступен через /verification-status.") +
+            (synced ? "" : " Не удалось обновить сообщение в Discord.");
     }
 
-    private async Task FinalizeMessageAsync(DiscordMessage message, VerificationApplication request)
+    private async Task<bool> FinalizeMessageAsync(DiscordClient client, DiscordChannel channel,
+        DiscordMessage? message, VerificationApplication request)
     {
-        try { await message.ModifyAsync(BuildReview(request)); }
-        catch (Exception ex) { logger.LogWarning(ex, "Could not update review message for {ApplicationId}", request.Id); }
+        try
+        {
+            message ??= await channel.GetMessageAsync(request.ReviewMessageId!.Value);
+            if (message.Author.Id != client.CurrentUser.Id || message.ChannelId != channel.Id) return false;
+            await message.ModifyAsync(BuildReview(request));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not update review message for {ApplicationId}", request.Id);
+            return false;
+        }
     }
 
     private static DiscordMessageBuilder BuildReview(VerificationApplication request)
@@ -253,7 +290,7 @@ public sealed class VerificationService(VerificationRepository repository, ILogg
             .WithDescription($"Пользователь: <@{request.UserId}>\nID: `{request.UserId}`\nРоль: <@&{request.AccessRoleId}>")
             .WithColor(new DiscordColor(request.Status switch { VerificationStates.Approved => 0x3BA55C, VerificationStates.Denied => 0xED4245, _ => 0x5865F2 }))
             .WithTimestamp(request.CreatedAt);
-        foreach (var answer in JsonSerializer.Deserialize<Answer[]>(request.AnswersJson) ?? [])
+        foreach (var answer in JsonSerializer.Deserialize<VerificationAnswer[]>(request.AnswersJson) ?? [])
             embed.AddField(new DiscordEmbedField(answer.Question, answer.Value));
         embed.AddField(new DiscordEmbedField("Статус", StatusText(request.Status) + (request.ReviewerId is ulong reviewer ? $" — <@{reviewer}>" : "")));
         return new DiscordMessageBuilder().AddEmbed(embed.Build()).AddComponents(
