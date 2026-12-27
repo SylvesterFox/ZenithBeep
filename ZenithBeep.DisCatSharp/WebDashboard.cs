@@ -143,6 +143,7 @@ internal static partial class WebDashboard
         app.MapPost("/servers/{guildId}/general", SaveGeneralAsync).RequireAuthorization();
         app.MapGet("/servers/{guildId}/applications", ApplicationsAsync).RequireAuthorization();
         app.MapPost("/servers/{guildId}/applications", DecideApplicationAsync).RequireAuthorization();
+        app.MapPost("/servers/{guildId}/applications/delete", DeleteApplicationAsync).RequireAuthorization();
         app.MapGet("/admin", AdminAsync).RequireAuthorization();
         app.MapPost("/admin", SaveAdminAsync).RequireAuthorization();
     }

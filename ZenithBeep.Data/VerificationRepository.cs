@@ -89,6 +89,20 @@ public sealed class VerificationRepository(IDbContextFactory<BotDbContext> facto
                 .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).Skip(offset).Take(limit).ToListAsync();
     }
 
+    public async Task<bool> DeleteHistoryAsync(ulong guildId, Guid id, IEnumerable<ulong> readableChannelIds)
+    {
+        var channels = readableChannelIds.ToHashSet();
+        if (channels.Count == 0) return false;
+        await using var db = await factory.CreateDbContextAsync();
+        var application = await db.VerificationApplications.AsNoTracking().SingleOrDefaultAsync(x =>
+            x.Id == id && x.GuildId == guildId && x.ReviewMessageId != null &&
+            (x.Status == VerificationStates.Approved || x.Status == VerificationStates.Denied));
+        if (application is null || !channels.Contains(application.ReviewChannelId)) return false;
+        return await db.VerificationApplications.Where(x => x.Id == id && x.GuildId == guildId &&
+            (x.Status == VerificationStates.Approved || x.Status == VerificationStates.Denied))
+            .ExecuteDeleteAsync() > 0;
+    }
+
     // The database arbitrates competing decisions. Once approval is selected it cannot be denied
     // while Discord role assignment is in progress; the same approval can safely be retried.
     public async Task<bool> TryDecideAsync(Guid id, ulong guildId, ulong reviewerId, bool approve)

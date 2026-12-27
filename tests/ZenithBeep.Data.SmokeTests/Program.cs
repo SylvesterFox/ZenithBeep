@@ -80,6 +80,9 @@ try
     }
     Check((await verification.ListPublishedAsync(guild, [channel], true, 0, 10)).Single().Id == first.Id, "history");
     Check((await verification.ListPublishedAsync(guild, [channel], false, 0, 10)).Count == 0, "remove completed from queue");
+    Check(await verification.DeleteHistoryAsync(guild, first.Id, [channel]), "delete history");
+    Check(await verification.GetAsync(guild, first.Id) is null, "history removed");
+    Check(!await verification.DeleteHistoryAsync(guild, first.Id, [channel]), "delete history idempotent");
     Check(await verification.TryCreateAsync(NewRequest()), "reapply after terminal decision");
     Console.WriteLine("All PostgreSQL smoke checks passed.");
 }

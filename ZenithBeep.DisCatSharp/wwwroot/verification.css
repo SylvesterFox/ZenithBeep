@@ -29,6 +29,8 @@ button:disabled,button:disabled:hover{opacity:.42;cursor:default;background:tran
 .accept{background:#237a56}
 .accept:hover{background:#288962}
 .deny{background:#39242e;border:1px solid #6f3844}
+.delete-history{background:#3a2430;border:1px solid #734252;color:#ffc2cb}
+.delete-history:hover{background:#643042;color:#fff}
 .appearance>label,.appearance>h3{margin-top:10px}
 .color-controls,.swatches{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .color-controls #color-picker{width:50px;height:44px;padding:3px;cursor:pointer}

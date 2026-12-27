@@ -115,6 +115,25 @@ internal static partial class WebDashboard
         return await ApplicationListAsync(ctx, options, repository, csrf, guild, reviewer, notice);
     }
 
+    private static async Task<IResult> DeleteApplicationAsync(HttpContext ctx, ulong guildId, BotOptions options,
+        DiscordClient client, VerificationRepository repository, IAntiforgery csrf)
+    {
+        if (!await ValidFormAsync(ctx, csrf)) return Results.BadRequest("Invalid CSRF token.");
+        var access = await AccessAsync(ctx, client, guildId);
+        if (access is null) return Results.NotFound();
+        var (guild, reviewer) = access.Value;
+        var settings = await repository.GetSettingsAsync(guildId);
+        if (!VerificationPolicy.CanReview(reviewer, settings)) return Results.StatusCode(403);
+        if (!Guid.TryParseExact((await ctx.Request.ReadFormAsync())["application"].ToString(), "N", out var id))
+            return Results.BadRequest();
+        var channels = guild.Channels.Values.Where(c => VerificationPolicy.CanReadApplications(guild, c, reviewer))
+            .Select(c => c.Id).ToArray();
+        var deleted = await repository.DeleteHistoryAsync(guildId, id, channels);
+        return await ApplicationListAsync(ctx, options, repository, csrf, guild, reviewer,
+            deleted ? "Заявка удалена из истории веб-панели. Сообщение в Discord сохранено." :
+                "Заявка не найдена в истории или уже удалена.");
+    }
+
     private static async Task<IResult> ApplicationListAsync(HttpContext ctx, BotOptions options,
         VerificationRepository repository, IAntiforgery csrf, DiscordGuild guild, DiscordMember member, string? notice = null)
     {
@@ -130,7 +149,7 @@ internal static partial class WebDashboard
         var cards = new StringBuilder();
         var token = Token(ctx, csrf);
         foreach (var row in rows.Take(PageSize))
-            cards.Append(ApplicationCard(guild, member, row, token));
+            cards.Append(ApplicationCard(guild, member, row, token, history));
         if (rows.Count == 0)
         {
             var empty = page > 1 ? "На этой странице больше нет заявок." :
@@ -159,7 +178,8 @@ internal static partial class WebDashboard
             """);
     }
 
-    private static string ApplicationCard(DiscordGuild guild, DiscordMember reviewer, VerificationApplication row, string token)
+    private static string ApplicationCard(DiscordGuild guild, DiscordMember reviewer, VerificationApplication row,
+        string token, bool history)
     {
         string MemberName(ulong id) => guild.Members.TryGetValue(id, out var member)
             ? $"{E(member.DisplayName)} <small>({id})</small>" : $"ID {id}";
@@ -176,6 +196,13 @@ internal static partial class WebDashboard
                   {token}<input type="hidden" name="application" value="{row.Id:N}">
                   <button class="accept" name="decision" value="approve">{(row.Status == VerificationStates.Approving ? "Повторить выдачу роли" : "Принять")}</button>
                   {(row.Status == VerificationStates.Pending ? "<button class='deny' name='decision' value='deny'>Отказать</button>" : "")}
+                </form>
+                """;
+        else if (history)
+            buttons = $"""
+                <form method="post" action="/servers/{guild.Id}/applications/delete" class="decision">
+                  {token}<input type="hidden" name="application" value="{row.Id:N}">
+                  <button class="delete-history" type="submit">Удалить из истории</button>
                 </form>
                 """;
         var reviewerInfo = row.ReviewerId is ulong id
