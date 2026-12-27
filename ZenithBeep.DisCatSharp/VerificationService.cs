@@ -24,6 +24,16 @@ public sealed class VerificationService(VerificationRepository repository, ILogg
 
     public async Task OnComponentAsync(DiscordClient client, ComponentInteractionCreateEventArgs e)
     {
+        // DisCatSharp delivers modal submissions as component interactions too.
+        // A submission has its own interaction ID and needs its own acknowledgement.
+        if (e.Interaction.Type == InteractionType.ModalSubmit)
+        {
+            var formId = e.Interaction.Data.CustomId ?? e.Id;
+            if (formId?.StartsWith(ModalPrefix, StringComparison.Ordinal) == true)
+                await HandleSubmissionAsync(client, e.Interaction, formId[ModalPrefix.Length..]);
+            return;
+        }
+
         if (e.Id == PanelButton)
         {
             try { await OpenAsync(client, e.Interaction); }
@@ -74,19 +84,20 @@ public sealed class VerificationService(VerificationRepository repository, ILogg
         await interaction.CreateInteractionModalResponseAsync(modal);
     }
 
-    // DisCatSharp dispatches modal submissions via InteractionCreated.
-    public async Task OnInteractionAsync(DiscordClient client, InteractionCreateEventArgs e)
+    private async Task HandleSubmissionAsync(DiscordClient client, DiscordInteraction interaction, string revision)
     {
-        var interaction = e.Interaction;
-        if (interaction.Type != InteractionType.ModalSubmit ||
-            interaction.Data.CustomId is not { } customId || !customId.StartsWith(ModalPrefix, StringComparison.Ordinal))
-            return;
-        await DeferAsync(interaction);
-        try { await SubmitAsync(client, interaction, customId[ModalPrefix.Length..]); }
+        try { await DeferAsync(interaction); }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Verification submission failed");
-            await EditAsync(interaction, "Не удалось отправить анкету. Попробуйте позже.");
+            logger.LogError(ex, "Failed to acknowledge verification modal {InteractionId}", interaction.Id);
+            return;
+        }
+        logger.LogInformation("Verification modal {InteractionId} acknowledged", interaction.Id);
+        try { await SubmitAsync(client, interaction, revision); }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Verification submission failed for interaction {InteractionId}", interaction.Id);
+            await EditAsync(interaction, "Не удалось завершить отправку. Проверьте /verification-status перед повторной попыткой.");
         }
     }
 
@@ -103,13 +114,16 @@ public sealed class VerificationService(VerificationRepository repository, ILogg
         if (member.Roles.Any(x => x.Id == settings.AccessRoleId))
         { await EditAsync(interaction, "Вы уже прошли верификацию."); return; }
         if (!guild.Roles.TryGetValue(settings.AccessRoleId, out var role) ||
-            !VerificationPolicy.CanGrant(guild, bot, role) ||
-            !guild.Channels.TryGetValue(settings.ReviewChannelId, out var reviewChannel) ||
-            !VerificationPolicy.CanPost(reviewChannel, bot) ||
-            !VerificationPolicy.ReviewChannelIsPrivate(guild, reviewChannel) ||
+            !VerificationPolicy.CanGrant(guild, bot, role))
+        { await EditAsync(interaction, "Бот не может выдать роль доступа. Попросите администратора проверить права и порядок ролей."); return; }
+        if (!guild.Channels.TryGetValue(settings.ReviewChannelId, out var reviewChannel) ||
+            !VerificationPolicy.CanPost(reviewChannel, bot))
+        { await EditAsync(interaction, "Бот не может отправить заявку в канал модерации. Обратитесь к администратору."); return; }
+        if (!VerificationPolicy.ReviewChannelIsPrivate(guild, reviewChannel) ||
             VerificationPolicy.AccessRoleCanSeeReviewChannel(reviewChannel, role.Id) ||
-            reviewChannel.PermissionsFor(member).HasFlag(Permissions.AccessChannels))
-        { await EditAsync(interaction, "Канал модерации или роль настроены неверно. Обратитесь к администратору."); return; }
+            (reviewChannel.PermissionsFor(member).HasFlag(Permissions.AccessChannels) &&
+             !VerificationPolicy.CanReview(member, settings)))
+        { await EditAsync(interaction, "Канал заявок доступен обычным участникам. Попросите администратора закрыть его для них."); return; }
 
         var questions = JsonSerializer.Deserialize<string[]>(settings.QuestionsJson) ?? [];
         var inputs = interaction.Data.ModalComponents.OfType<DiscordLabelComponent>()
@@ -135,6 +149,7 @@ public sealed class VerificationService(VerificationRepository repository, ILogg
         {
             message = await reviewChannel.SendMessageAsync(BuildReview(request));
             await repository.SetReviewMessageAsync(request.Id, message.Id);
+            logger.LogInformation("Verification application {ApplicationId} posted to channel {ChannelId}", request.Id, reviewChannel.Id);
         }
         catch
         {

@@ -55,7 +55,6 @@ client.VoiceStateUpdated += voiceRooms.OnVoiceStateUpdatedAsync;
 client.MessageReactionAdded += roles.OnReactionAddedAsync;
 client.MessageReactionRemoved += roles.OnReactionRemovedAsync;
 client.ComponentInteractionCreated += verification.OnComponentAsync;
-client.InteractionCreated += verification.OnInteractionAsync;
 client.Ready += async (_, _) => await presence.RestoreAsync();
 client.ClientErrored += (_, e) => { logger.LogError(e.Exception, "Discord client error"); return Task.CompletedTask; };
 

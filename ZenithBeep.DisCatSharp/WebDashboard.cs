@@ -107,7 +107,8 @@ internal static class WebDashboard
         if (publicUri is not null && !string.IsNullOrWhiteSpace(options.WEB_TRUSTED_PROXY)) app.UseForwardedHeaders();
         app.Use(async (ctx, next) =>
         {
-            ctx.Response.Headers.CacheControl = "no-store";
+            ctx.Response.Headers.CacheControl = "no-cache, no-store";
+            ctx.Response.Headers.Pragma = "no-cache";
             ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
             ctx.Response.Headers["X-Frame-Options"] = "DENY";
             ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
