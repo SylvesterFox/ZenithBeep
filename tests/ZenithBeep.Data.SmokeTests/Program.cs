@@ -35,6 +35,7 @@ try
     Check(await repo.GetLobbyAsync(guild) == channel - 1, "lobby upsert");
     await repo.AddTemporaryRoomAsync(guild, channel, user);
     Check(await repo.IsTemporaryRoomAsync(channel), "temporary room storage");
+    Check((await repo.GetTemporaryRoomAsync(channel))?.OwnerId == user, "temporary room owner persistence");
 
     RoleSelectorEntity Selector() => new()
     {
@@ -93,6 +94,7 @@ finally
     await db.VerificationSettings.Where(x => x.GuildId == guild).ExecuteDeleteAsync();
     await db.RoleSelectors.Where(x => x.GuildId == guild).ExecuteDeleteAsync();
     await db.TemporaryRooms.Where(x => x.GuildId == guild).ExecuteDeleteAsync();
+    Check(await repo.GetTemporaryRoomAsync(channel) is null, "temporary room owner cleanup");
     await db.Lobbies.Where(x => x.GuildId == guild).ExecuteDeleteAsync();
 }
 
