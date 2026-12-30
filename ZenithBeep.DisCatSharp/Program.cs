@@ -28,6 +28,9 @@ builder.Services.AddSingleton<VerificationService>();
 builder.Services.AddSingleton<PresenceService>();
 builder.Services.AddSingleton<VoiceRoomService>();
 builder.Services.AddSingleton<RoleSelectorService>();
+builder.Services.AddSingleton<TwitchRepository>();
+builder.Services.AddHttpClient("Twitch", c => c.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddHostedService<TwitchNotificationService>();
 builder.Logging.ClearProviders();
 builder.Logging.AddSimpleConsole(x => { x.TimestampFormat = "yyyy-MM-dd HH:mm:ss "; x.SingleLine = true; });
 // Do not log OAuth callback URL query parameters (authorization codes/state).
@@ -122,3 +125,5 @@ static void RegisterCommands(ApplicationCommandsExtension extension, ulong guild
         extension.RegisterGuildCommands<VerificationCommands>(guildId);
         }
 }
+
+

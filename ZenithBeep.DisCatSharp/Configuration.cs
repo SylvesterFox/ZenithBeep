@@ -17,6 +17,9 @@ public sealed class BotOptions
     public int LAVALINK_PORT { get; set; } = 2333;
     public string LAVALINK_PASSWORD { get; set; } = "youshallnotpass";
     public bool AUDIO_SERVICES { get; set; }
+    public string TWITCH_CLIENT_ID { get; set; } = "";
+    public string TWITCH_CLIENT_SECRET { get; set; } = "";
+    public int TWITCH_POLL_SECONDS { get; set; } = 60;
     public bool PROXY_ENABLED { get; set; }
     public string? HTTP_PROXY { get; set; }
     public string? HTTPS_PROXY { get; set; }
@@ -36,3 +39,5 @@ public static class EnvSettings
         return config;
     }
 }
+
+

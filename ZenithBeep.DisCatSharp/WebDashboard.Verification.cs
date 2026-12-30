@@ -11,7 +11,7 @@ internal static partial class WebDashboard
 {
     private const int PageSize = 10;
 
-    private enum ServerTab { General, Verification, Applications }
+    private enum ServerTab { General, Verification, Applications, Twitch }
 
     private static string ServerHeader(DiscordGuild guild, DiscordMember member, VerificationSettings? settings,
         ServerTab current = ServerTab.Verification)
@@ -222,3 +222,4 @@ internal static partial class WebDashboard
             """;
     }
 }
+

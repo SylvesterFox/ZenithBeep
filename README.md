@@ -174,3 +174,7 @@ dotnet run --project tests/ZenithBeep.Data.SmokeTests
 - войти двумя Discord-аккаунтами с разными правами и убедиться в изоляции настроек серверов и админ-панели;
 - изменить статус бота и перезапустить его, убедиться, что настройки восстановились;
 - проверить существующие команды голосовых комнат, ролей и музыки.
+
+## Twitch notifications
+
+Set `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` as environment variables from a Twitch Developer application. Secrets are never stored in the database. Enable Twitch in each server's dashboard tab, add channel names, choose a Discord channel and an optional role, then set a template. Supported placeholders are `{streamername}`, `{streamname}`, `{streamtitle}`, `{streamurl}`, `{game}`, and `{viewer_count}`. The worker polls Twitch every minute, records channel state in PostgreSQL, and publishes only on an offline-to-live transition. It sanitizes `@everyone` and `@here`, validates the selected role and channel against the live Discord guild, and logs API, rate-limit, timeout, and permission failures.
