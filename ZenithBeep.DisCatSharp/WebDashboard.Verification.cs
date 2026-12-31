@@ -24,6 +24,7 @@ internal static partial class WebDashboard
             <header><a class="back" href="/">← Серверы</a><h1>{E(guild.Name)}</h1>
               <nav class="tabs" aria-label="Разделы сервера">
                 <a href="{root}/general" {Active(ServerTab.General)}>Общие</a>
+                <a href="{root}/twitch" {Active(ServerTab.Twitch)}>Twitch</a>
                 <a href="{root}" {Active(ServerTab.Verification)}>Верификация</a>{tab}
               </nav>
             </header>
