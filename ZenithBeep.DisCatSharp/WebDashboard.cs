@@ -141,6 +141,8 @@ internal static partial class WebDashboard
         app.MapPost("/servers/{guildId}", SaveServerAsync).RequireAuthorization();
         app.MapGet("/servers/{guildId}/general", GeneralAsync).RequireAuthorization();
         app.MapPost("/servers/{guildId}/general", SaveGeneralAsync).RequireAuthorization();
+        app.MapGet("/servers/{guildId}/twitch", TwitchAsync).RequireAuthorization();
+        app.MapPost("/servers/{guildId}/twitch", SaveTwitchAsync).RequireAuthorization();
         app.MapGet("/servers/{guildId}/applications", ApplicationsAsync).RequireAuthorization();
         app.MapPost("/servers/{guildId}/applications", DecideApplicationAsync).RequireAuthorization();
         app.MapPost("/servers/{guildId}/applications/delete", DeleteApplicationAsync).RequireAuthorization();
@@ -386,3 +388,5 @@ internal static partial class WebDashboard
         @media(max-width:700px){body{display:block}aside{flex-direction:row;align-items:center;flex-wrap:wrap;gap:12px;padding:14px;border-right:0;border-bottom:1px solid var(--edge)}nav{display:flex;gap:2px}.account{margin:0 0 0 auto;display:flex;align-items:center}.account span{display:none}main{padding:25px 16px}.card{padding:18px}.actions button{width:100%}}
         """;
 }
+
+

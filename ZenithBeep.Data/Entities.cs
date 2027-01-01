@@ -11,6 +11,8 @@ public sealed class BotDbContext(DbContextOptions<BotDbContext> options) : DbCon
     public DbSet<VerificationApplication> VerificationApplications => Set<VerificationApplication>();
     public DbSet<BotPresence> BotPresences => Set<BotPresence>();
     public DbSet<GuildAppearance> GuildAppearances => Set<GuildAppearance>();
+    public DbSet<TwitchSettings> TwitchSettings => Set<TwitchSettings>();
+    public DbSet<TwitchStreamState> TwitchStreamStates => Set<TwitchStreamState>();
 
     // Discord snowflakes are unsigned 64-bit integers; PostgreSQL bigint is signed.
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
@@ -34,6 +36,9 @@ public sealed class BotDbContext(DbContextOptions<BotDbContext> options) : DbCon
         builder.Entity<BotPresence>().Property(x => x.Id).ValueGeneratedNever();
         builder.Entity<GuildAppearance>().HasKey(x => x.GuildId);
         builder.Entity<GuildAppearance>().Property(x => x.GuildId).ValueGeneratedNever();
+        builder.Entity<TwitchSettings>().HasKey(x => x.GuildId);
+        builder.Entity<TwitchSettings>().Property(x => x.GuildId).ValueGeneratedNever();
+        builder.Entity<TwitchStreamState>().HasKey(x => x.Channel);
     }
 }
 public sealed class SnowflakeConverter() : Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<ulong, decimal>(x => (decimal)x, x => (ulong)x) { }
@@ -110,3 +115,4 @@ public sealed class BotPresence
     public string ActivityType { get; set; } = "playing";
     public string ActivityText { get; set; } = "";
 }
+
