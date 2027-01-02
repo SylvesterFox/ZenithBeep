@@ -30,6 +30,15 @@ builder.Services.AddSingleton<VoiceRoomService>();
 builder.Services.AddSingleton<RoleSelectorService>();
 builder.Services.AddSingleton<TwitchRepository>();
 builder.Services.AddHttpClient("Twitch", c => c.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddHttpClient("RustLink", client =>
+{
+    client.BaseAddress = new Uri($"http://{options.RUSTLINK_HOST}:{options.RUSTLINK_PORT}/");
+    client.Timeout = TimeSpan.FromSeconds(10);
+    client.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", options.RUSTLINK_PASSWORD);
+    client.DefaultRequestHeaders.TryAddWithoutValidation("User-Id", "zenithbeep");
+    client.DefaultRequestHeaders.TryAddWithoutValidation("Client-Name", "ZenithBeep");
+});
+builder.Services.AddSingleton<RustLinkNodeService>();
 builder.Services.AddHostedService<TwitchNotificationService>();
 builder.Logging.ClearProviders();
 builder.Logging.AddSimpleConsole(x => { x.TimestampFormat = "yyyy-MM-dd HH:mm:ss "; x.SingleLine = true; });
@@ -116,13 +125,15 @@ static void RegisterCommands(ApplicationCommandsExtension extension, ulong guild
         extension.RegisterGlobalCommands<RoomCommands>(); 
         extension.RegisterGlobalCommands<RoleCommands>(); 
         extension.RegisterGlobalCommands<MusicCommands>();
-        extension.RegisterGlobalCommands<VerificationCommands>(); }
+        extension.RegisterGlobalCommands<VerificationCommands>();
+        extension.RegisterGlobalCommands<RustLinkCommands>(); }
     else { 
         extension.RegisterGuildCommands<UtilityCommands>(guildId); 
         extension.RegisterGuildCommands<RoomCommands>(guildId); 
         extension.RegisterGuildCommands<RoleCommands>(guildId); 
         extension.RegisterGuildCommands<MusicCommands>(guildId); 
         extension.RegisterGuildCommands<VerificationCommands>(guildId);
+        extension.RegisterGuildCommands<RustLinkCommands>(guildId);
         }
 }
 

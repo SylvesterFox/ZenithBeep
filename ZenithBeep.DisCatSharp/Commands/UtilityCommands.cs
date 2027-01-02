@@ -26,7 +26,7 @@ public sealed class UtilityCommands(SystemMessages cards, ILogger<UtilityCommand
         `/join` · `/leave` · `/play` · `/skip` · `/queue` · `/remove` · `/looptrack` · `/pause` · `/clear` · `/seek` · `/move`
 
         **Сервис**
-        `/messages-clean` · `/beep` · `/bugreport` · `/help`
+        `/messages-clean` · `/beep` · `/bugreport` · `/rustlink-status` · `/help`
         """, "📖  Команды бота");
 
     [SlashCommand("bugreport", "Bug report command")]
