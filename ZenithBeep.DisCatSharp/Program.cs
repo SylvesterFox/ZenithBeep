@@ -1,7 +1,6 @@
 using DisCatSharp;
 using DisCatSharp.ApplicationCommands;
 using DisCatSharp.Enums;
-using DisCatSharp.Lavalink;
 using DisCatSharp.Net;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -76,30 +75,7 @@ client.ClientErrored += (_, e) => { logger.LogError(e.Exception, "Discord client
 var commands = client.UseApplicationCommands(new ApplicationCommandsConfiguration { ServiceProvider = app.Services });
 RegisterCommands(commands, options.COMMAND_GUILD_ID);
 
-if (options.AUDIO_SERVICES)
-{
-    var lavalink = client.UseLavalink();
-    client.Ready += async (_, _) =>
-    {
-        try { await lavalink.ConnectAsync(new LavalinkConfiguration { 
-            Password = options.LAVALINK_PASSWORD, 
-            RestEndpoint = new ConnectionEndpoint 
-                { 
-                    Hostname = options.LAVALINK_HOST, 
-                    Port = options.LAVALINK_PORT 
-                }, 
-            SocketEndpoint = new ConnectionEndpoint { 
-                Hostname = options.LAVALINK_HOST, 
-                Port = options.LAVALINK_PORT }, 
-            EnableBuiltInQueueSystem = true }); 
-            logger.LogInformation("Lavalink connected to {Host}:{Port}", options.LAVALINK_HOST, options.LAVALINK_PORT); }
-        catch (Exception ex) { 
-            logger.LogError(ex, "Lavalink connection failed; music commands remain unavailable"); 
-            }
-    };
-    logger.LogInformation("Music is enabled");
-}
-else logger.LogInformation("Music is disabled by configuration");
+logger.LogInformation("Lavalink removed; music playback waits for RustLink voice transport");
 
 await client.ConnectAsync();
 logger.LogInformation("ZenithBeep started");

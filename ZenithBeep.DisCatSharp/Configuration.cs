@@ -13,10 +13,6 @@ public sealed class BotOptions
     public string DISCORD_CLIENT_SECRET { get; set; } = "";
     public string BOT_ADMIN_IDS { get; set; } = "";
     public string WEB_DATA_PROTECTION_PATH { get; set; } = "";
-    public string LAVALINK_HOST { get; set; } = "lavalink";
-    public int LAVALINK_PORT { get; set; } = 2333;
-    public string LAVALINK_PASSWORD { get; set; } = "youshallnotpass";
-    public bool AUDIO_SERVICES { get; set; }
     public bool RUSTLINK_CONTROL_PLANE_ENABLED { get; set; }
     public string RUSTLINK_HOST { get; set; } = "rustlink";
     public int RUSTLINK_PORT { get; set; } = 2333;

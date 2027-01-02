@@ -7,7 +7,7 @@
 
 Discord-бот на **.NET 8** и **DisCatSharp**. Проект развивается и пока находится на ранней стадии.
 
-ZenithBeep умеет создавать временные голосовые комнаты, выдавать роли через реакции, проводить верификацию участников и воспроизводить музыку через Lavalink. В проекте также есть веб-панель для настройки бота и серверной верификации.
+ZenithBeep умеет создавать временные голосовые комнаты, выдавать роли через реакции, проводить верификацию участников и подготавливать RustLink для будущего музыкального модуля. В проекте также есть веб-панель для настройки бота и серверной верификации.
 
 ## Возможности
 
@@ -16,7 +16,7 @@ ZenithBeep умеет создавать временные голосовые �
 - система заявок на верификацию с модерацией;
 - PostgreSQL и автоматическое применение EF Core migrations;
 - веб-панель с авторизацией через Discord OAuth2;
-- воспроизведение музыки через Lavalink;
+- отдельная ветка RustLink-интеграции без Lavalink-конфликтов;
 - Docker Compose для запуска на сервере.
 
 ## Требования
@@ -74,24 +74,20 @@ docker compose logs -f bot
 
 При первом запуске контейнер PostgreSQL создаст базу, а бот автоматически применит миграции.
 
-## Музыка через Lavalink
+## Музыкальный модуль
 
-Музыка отключена по умолчанию. В `.env` включите её:
+Lavalink полностью удалён из ZenithBeep, чтобы не было двух конкурирующих аудиобэкендов.
+
+Музыкальные slash-команды сохранены в интерфейсе, но временно отвечают, что модуль отключён. Они будут подключены к RustLink после завершения Discord Voice transport, Opus и UDP-части RustLink.
+
+Проверить control plane RustLink можно командой `/rustlink-status`, если включить:
 
 ```dotenv
-AUDIO_SERVICES=true
-LAVALINK_HOST=lavalink
-LAVALINK_PORT=2333
-LAVALINK_PASSWORD=youshallnotpass
+RUSTLINK_CONTROL_PLANE_ENABLED=true
+RUSTLINK_HOST=rustlink
+RUSTLINK_PORT=2333
+RUSTLINK_PASSWORD=сложный_пароль
 ```
-
-Запустите Compose с дополнительным профилем:
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.music.yml up -d --build
-```
-
-Если меняете `LAVALINK_PASSWORD`, измените тот же пароль в `lavalink/application.yml`.
 
 ## Веб-панель
 
@@ -138,12 +134,6 @@ git pull --ff-only
 docker compose up -d --build
 ```
 
-Если используется Lavalink, применяйте обе compose-конфигурации:
-
-```bash
-git pull --ff-only
-docker compose -f docker-compose.yml -f docker-compose.music.yml up -d --build
-```
 
 ## Резервная копия PostgreSQL
 
